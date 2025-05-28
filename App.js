@@ -12,6 +12,10 @@ import IncomeAnalysisScreen from './screens/IncomeAnalysisScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import ScannerScreen from './screens/ScannerScreen';
 import ProfileScreen from './screens/ProfileScreen';
+import HealthFeedingScreen from './screens/HealthFeedingScreen';
+import AIInsightsScreen from './screens/AIInsightsScreen';
+import ResourcesScreen from './screens/ResourcesScreen';
+import CalendarScreen from './screens/CalendarScreen';
 
 const Stack = createNativeStackNavigator();
 
@@ -57,6 +61,10 @@ export default function App() {
           <Stack.Screen name="IncomeAnalysis" component={IncomeAnalysisScreen} />
           <Stack.Screen name="Settings" component={SettingsScreen} />
           <Stack.Screen name="Scanner" component={ScannerScreen} />
+          <Stack.Screen name="HealthFeeding" component={HealthFeedingScreen} />
+          <Stack.Screen name="AIInsights" component={AIInsightsScreen} />
+          <Stack.Screen name="Resources" component={ResourcesScreen} />
+          <Stack.Screen name="Calendar" component={CalendarScreen} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>

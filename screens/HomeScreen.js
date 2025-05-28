@@ -78,7 +78,7 @@ export default function HomeScreen({ navigation }) {
             />
           </TouchableOpacity>
           <Text style={styles.title}>Dashboard</Text>
-          <Text style={styles.subtitle}>Last Update 25 Feb 2020</Text>
+          <Text style={styles.subtitle}>Last Update 28 May 2025</Text>
           <View style={styles.headerIcons}>
             <TouchableOpacity onPress={() => navigation.navigate('Notifications')}>
               <MaterialCommunityIcons
@@ -185,10 +185,10 @@ const styles = StyleSheet.create({
   },
   headerIcons: {
     position: 'absolute',
-    top: 10,
-    right: 10,
+    top: 25,
+    right: 15,
     flexDirection: 'row',
-    gap: 15,
+    gap: 5,
   },
   notificationIcon: {},
   settingsIcon: {},
