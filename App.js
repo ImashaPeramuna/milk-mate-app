@@ -3,6 +3,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { onAuthStateChanged } from 'firebase/auth';
+import { auth } from './firebaseConfig';
 
 import WelcomeScreen from './screens/WelcomeScreen';
 import HomeScreen from './screens/HomeScreen';
@@ -16,31 +18,43 @@ import HealthFeedingScreen from './screens/HealthFeedingScreen';
 import AIInsightsScreen from './screens/AIInsightsScreen';
 import ResourcesScreen from './screens/ResourcesScreen';
 import CalendarScreen from './screens/CalendarScreen';
+import SignupScreen from './screens/SignupScreen';
+import LoginScreen from './screens/LoginScreen';
 
 const Stack = createNativeStackNavigator();
 
 export default function App() {
   const [isFirstLaunch, setIsFirstLaunch] = useState(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(null);
 
   useEffect(() => {
+    // Check first launch
+    const checkFirstLaunch = async () => {
+      try {
+        const hasLaunched = await AsyncStorage.getItem('hasLaunched');
+        if (hasLaunched === null) {
+          await AsyncStorage.setItem('hasLaunched', 'true');
+          setIsFirstLaunch(true);
+        } else {
+          setIsFirstLaunch(false);
+        }
+      } catch (error) {
+        setIsFirstLaunch(true);
+      }
+    };
+
+    // Check authentication state
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setIsLoggedIn(!!user);
+    });
+
     checkFirstLaunch();
+
+    // Cleanup subscription
+    return () => unsubscribe();
   }, []);
 
-  const checkFirstLaunch = async () => {
-    try {
-      const hasLaunched = await AsyncStorage.getItem('hasLaunched');
-      if (hasLaunched === null) {
-        await AsyncStorage.setItem('hasLaunched', 'true');
-        setIsFirstLaunch(true);
-      } else {
-        setIsFirstLaunch(false);
-      }
-    } catch (error) {
-      setIsFirstLaunch(true);
-    }
-  };
-
-  if (isFirstLaunch === null) {
+  if (isFirstLaunch === null || isLoggedIn === null) {
     return null; // Or a loading screen
   }
 
@@ -48,12 +62,14 @@ export default function App() {
     <SafeAreaProvider>
       <NavigationContainer>
         <Stack.Navigator 
-          initialRouteName={isFirstLaunch ? "Welcome" : "Home"}
+          initialRouteName={isFirstLaunch && !isLoggedIn ? "Welcome" : isLoggedIn ? "Home" : "Login"}
           screenOptions={{
             headerShown: false,
           }}
         >
           <Stack.Screen name="Welcome" component={WelcomeScreen} />
+          <Stack.Screen name="Signup" component={SignupScreen} />
+          <Stack.Screen name="Login" component={LoginScreen} />
           <Stack.Screen name="Profile" component={ProfileScreen} />
           <Stack.Screen name="Home" component={HomeScreen} />
           <Stack.Screen name="CowManagement" component={CowManagementScreen} />

@@ -1,14 +1,13 @@
 import { StyleSheet, View, TouchableOpacity, Text, Dimensions, Alert, Image } from 'react-native';
-import { CameraView, CameraType, useCameraPermissions } from 'expo-camera';
+import { CameraView, useCameraPermissions } from 'expo-camera';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect, useRef } from 'react';
 import { Animated } from 'react-native';
 import CowDiseaseDetector from '../services/CowDiseaseDetector';
-import * as ImageManipulator from 'expo-image-manipulator';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
-const SCAN_FRAME_SIZE = SCREEN_WIDTH * 0.7;
+const SCREEN_HEIGHT = Dimensions.get('window').height;
 
 export default function ScannerScreen({ navigation }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -49,7 +48,7 @@ export default function ScannerScreen({ navigation }) {
       {
         translateY: scanAnimation.interpolate({
           inputRange: [0, 1],
-          outputRange: [0, SCAN_FRAME_SIZE],
+          outputRange: [0, SCREEN_HEIGHT],
         }),
       },
     ],
@@ -87,37 +86,19 @@ export default function ScannerScreen({ navigation }) {
         quality: 1,
         base64: true,
         exif: false,
+        skipProcessing: true,
       });
 
-      const aspectRatio = photo.width / photo.height;
-      const centerX = photo.width / 2;
-      const centerY = photo.height / 2;
-      const cropSize = SCAN_FRAME_SIZE;
+      console.log('Captured Image:', {
+        uri: photo.uri,
+        width: photo.width,
+        height: photo.height,
+      });
 
-      const cropWidth = cropSize;
-      const cropHeight = cropSize;
-      const cropX = centerX - (cropWidth / 2);
-      const cropY = centerY - (cropHeight / 2);
-
-      const croppedImage = await ImageManipulator.manipulateAsync(
-        photo.uri,
-        [
-          {
-            crop: {
-              originX: cropX,
-              originY: cropY,
-              width: cropWidth,
-              height: cropHeight,
-            },
-          },
-        ],
-        { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG, base64: true }
-      );
-
-      setCapturedImage(croppedImage.uri);
+      setCapturedImage(photo.uri);
       setIsScanning(true);
 
-      const results = await CowDiseaseDetector.detectDiseases(croppedImage.uri);
+      const results = await CowDiseaseDetector.detectDiseases(photo.uri);
 
       if (results && results.length > 0) {
         const bestMatch = results[0];
@@ -141,6 +122,7 @@ export default function ScannerScreen({ navigation }) {
         );
       }
     } catch (error) {
+      console.error('Capture Error:', error.message);
       Alert.alert(
         'Error',
         'Failed to capture or process the image. Please try again.',
@@ -187,6 +169,7 @@ export default function ScannerScreen({ navigation }) {
           enableHighQualityPhotos={true}
           enableAutoFocus={true}
           enableAutoStabilization={true}
+          ratio="16:9"
         >
           <View style={styles.overlay}>
             <View style={styles.topBar}>
@@ -200,14 +183,10 @@ export default function ScannerScreen({ navigation }) {
             </View>
 
             <View style={styles.scanFrameContainer}>
-              <View style={styles.scanFrame}>
-                <View style={styles.scanCorner} />
-                <View style={[styles.scanCorner, styles.topRight]} />
-                <View style={[styles.scanCorner, styles.bottomLeft]} />
-                <View style={[styles.scanCorner, styles.bottomRight]} />
-              </View>
               <Text style={styles.scanText}>
-                {isProcessing ? 'Processing...' : 'Position the cow within the frame'}
+                {isProcessing
+                  ? 'Processing...'
+                  : 'Position the cow within the camera view (hold phone steady)'}
               </Text>
             </View>
 
@@ -230,7 +209,7 @@ export default function ScannerScreen({ navigation }) {
             <Image
               source={{ uri: capturedImage }}
               style={styles.capturedImage}
-              resizeMode="cover"
+              resizeMode="contain"
             />
             <Animated.View style={[styles.scanLine, scanLineStyle]} />
           </View>
@@ -274,41 +253,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   scanFrame: {
-    width: SCAN_FRAME_SIZE,
-    height: SCAN_FRAME_SIZE,
-    borderWidth: 2,
-    borderColor: '#4CAF50',
+    width: SCREEN_WIDTH,
+    height: SCREEN_HEIGHT,
     position: 'relative',
     overflow: 'hidden',
-  },
-  scanCorner: {
-    position: 'absolute',
-    width: 20,
-    height: 20,
-    borderColor: '#4CAF50',
-    borderTopWidth: 3,
-    borderLeftWidth: 3,
-  },
-  topRight: {
-    top: 0,
-    right: 0,
-    borderTopWidth: 3,
-    borderRightWidth: 3,
-    borderLeftWidth: 0,
-  },
-  bottomLeft: {
-    bottom: 0,
-    left: 0,
-    borderTopWidth: 0,
-    borderBottomWidth: 3,
-  },
-  bottomRight: {
-    bottom: 0,
-    right: 0,
-    borderTopWidth: 0,
-    borderLeftWidth: 0,
-    borderBottomWidth: 3,
-    borderRightWidth: 3,
   },
   scanText: {
     color: '#4CAF50',

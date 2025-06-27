@@ -1,21 +1,16 @@
-import { StyleSheet, View, Text, TouchableOpacity, Image, Animated, ScrollView, Easing, Platform } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, Image, Animated, ScrollView, Easing, Platform, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect, useRef } from 'react';
 import * as Font from 'expo-font';
-
-// Sample farmer data
-const farmer = {
-  username: 'JohnDoe',
-  name: 'John',
-};
+import { checkAuthState, logoutUser } from '../authUtils';
 
 export default function HomeScreen({ navigation }) {
   const [fontLoaded, setFontLoaded] = useState(false);
+  const [userData, setUserData] = useState(null);
   const [avatarUrl, setAvatarUrl] = useState('');
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
-  // Updated icon names to match MaterialCommunityIcons exactly
   const features = [
     { name: 'Manage Cows', icon: 'cow', screen: 'CowManagement', color: '#4ECDC4', textColor: '#FFFFFF' },
     { name: 'Record Milk', icon: 'cup-water', screen: 'MilkRecording', color: '#45B7D1', textColor: '#FFFFFF' },
@@ -28,28 +23,52 @@ export default function HomeScreen({ navigation }) {
   ];
 
   useEffect(() => {
-    // Load fonts and initialize
     async function initialize() {
+      // Load fonts
       await Font.loadAsync({
         ...MaterialCommunityIcons.font,
       });
       setFontLoaded(true);
-      setAvatarUrl(`https://api.dicebear.com/9.x/avatars/svg?seed=${farmer.username}`);
-      
+
+      // Check authentication state
+      const unsubscribe = checkAuthState((authState) => {
+        if (authState.isLoggedIn && authState.user) {
+          setUserData(authState.user);
+          setAvatarUrl(`https://api.dicebear.com/9.x/avatars/svg?seed=${authState.user.email}`);
+        } else if (authState.error) {
+          Alert.alert('Error', authState.error);
+          navigation.navigate('Login');
+        } else {
+          navigation.navigate('Login');
+        }
+      });
+
+      // Start animation
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 1000,
         easing: Easing.out(Easing.ease),
         useNativeDriver: true,
       }).start();
+
+      // Cleanup subscription
+      return () => unsubscribe();
     }
-    
+
     initialize();
-  }, []);
+  }, [navigation]);
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser(navigation);
+    } catch (error) {
+      Alert.alert('Error', error.message);
+    }
+  };
 
   const defaultAvatarUrl = 'https://api.dicebear.com/9.x/fun-emoji/svg?seed=Caleb';
 
-  if (!fontLoaded) {
+  if (!fontLoaded || !userData) {
     return (
       <View style={styles.loadingContainer}>
         <Text>Loading...</Text>
@@ -78,7 +97,7 @@ export default function HomeScreen({ navigation }) {
             />
           </TouchableOpacity>
           <Text style={styles.title}>Dashboard</Text>
-          <Text style={styles.subtitle}>Last Update 28 May 2025</Text>
+          <Text style={styles.subtitle}>Welcome, {userData.name}</Text>
           <View style={styles.headerIcons}>
             <TouchableOpacity onPress={() => navigation.navigate('Notifications')}>
               <MaterialCommunityIcons
@@ -92,6 +111,12 @@ export default function HomeScreen({ navigation }) {
               style={{ marginLeft: 15 }}
             >
               <MaterialCommunityIcons name="cog-outline" size={30} color="#FFFFFF" />
+            </TouchableOpacity>
+            <TouchableOpacity 
+              onPress={handleLogout} 
+              style={{ marginLeft: 15 }}
+            >
+              <MaterialCommunityIcons name="logout" size={30} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
         </View>
@@ -190,8 +215,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 5,
   },
-  notificationIcon: {},
-  settingsIcon: {},
   contentContainer: {
     flex: 1,
     marginTop: 180,
@@ -242,5 +265,10 @@ const styles = StyleSheet.create({
     marginTop: 5,
     opacity: 0.8,
     color: '#ffff',
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 });
