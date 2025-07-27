@@ -1,84 +1,75 @@
-import { StyleSheet, View, Text, TouchableOpacity, TextInput, Modal, Alert } from 'react-native';
-import { useState, useEffect } from 'react';
+// ModalForm.js
+import React, { useState, useEffect } from 'react';
+import { View, Text, Modal, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
+import { Picker } from '@react-native-picker/picker';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
-export default function ModalForm({
-  visible,
-  onClose,
-  onSave,
-  record = null,
-  fields,
-  title,
-  existingRecords = [],
-}) {
-  const [formData, setFormData] = useState(
-    record || fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {})
-  );
+export default function ModalForm({ visible, onClose, onSave, record, fields, title }) {
+  const [formData, setFormData] = useState({});
 
-  // Sync formData with record prop when it changes
   useEffect(() => {
-    if (record) {
-      setFormData(record);
-    } else {
-      setFormData(fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {}));
-    }
-  }, [record, fields]);
+    if (record) setFormData(record);
+    else setFormData({});
+  }, [record]);
 
-  // Handle input changes
-  const handleInputChange = (field, value) => {
-    setFormData((prev) => ({ ...prev, [field]: value }));
+  const handleChange = (name, value, type) => {
+    if (type === 'number') {
+      const numericValue = value.replace(/[^0-9]/g, '');
+      setFormData({ ...formData, [name]: numericValue });
+    } else {
+      setFormData({ ...formData, [name]: value });
+    }
   };
 
-  // Save record
-  const handleSave = () => {
-    // Validate all fields
-    const isValid = fields.every((field) => formData[field.name]);
-    if (!isValid) {
-      Alert.alert('Error', 'Please fill in all fields.');
-      return;
+  const handleSubmit = () => {
+    for (let field of fields) {
+      if (!formData[field.name]) {
+        Alert.alert('Error', `${field.placeholder || field.name} is required.`);
+        return;
+      }
     }
-
-    // Generate new ID for adding
-    const newRecord = {
-      ...formData,
-      id: record ? record.id : (existingRecords.length + 1).toString(),
-    };
-
-    onSave(newRecord);
-    setFormData(fields.reduce((acc, field) => ({ ...acc, [field.name]: '' }), {}));
+    onSave(formData);
   };
 
   return (
-    <Modal
-      animationType="slide"
-      transparent={true}
-      visible={visible}
-      onRequestClose={onClose}
-    >
-      <View style={styles.modalOverlay}>
+    <Modal visible={visible} animationType="slide" transparent>
+      <View style={styles.overlay}>
         <View style={styles.modalContent}>
           <Text style={styles.modalTitle}>{title}</Text>
-          {fields.map((field) => (
-            <TextInput
-              key={field.name}
-              style={styles.modalInput}
-              placeholder={field.placeholder}
-              value={formData[field.name] || ''}
-              onChangeText={(text) => handleInputChange(field.name, text)}
-              keyboardType={field.keyboardType || 'default'}
-            />
-          ))}
-          <View style={styles.modalActions}>
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: '#0288D1' }]}
-              onPress={handleSave}
-            >
-              <Text style={styles.modalButtonText}>Save</Text>
+          <ScrollView>
+            {fields.map((field) => (
+              <View key={field.name} style={styles.inputGroup}>
+                {field.type === 'select' ? (
+                  <Picker
+                    selectedValue={formData[field.name] || ''}
+                    onValueChange={(value) => handleChange(field.name, value, 'select')}
+                    style={styles.picker}
+                  >
+                    <Picker.Item label={field.placeholder || `Select ${field.name}`} value="" />
+                    {field.options.map((opt, idx) => (
+                      <Picker.Item key={idx} label={opt} value={opt} />
+                    ))}
+                  </Picker>
+                ) : (
+                  <TextInput
+                    value={formData[field.name]?.toString() || ''}
+                    onChangeText={(text) => handleChange(field.name, text, field.type)}
+                    placeholder={field.placeholder}
+                    keyboardType={field.keyboardType || 'default'}
+                    style={styles.input}
+                  />
+                )}
+              </View>
+            ))}
+          </ScrollView>
+          <View style={styles.buttonRow}>
+            <TouchableOpacity onPress={handleSubmit} style={styles.saveButton}>
+              <MaterialCommunityIcons name="content-save" size={20} color="#fff" />
+              <Text style={styles.buttonText}>Save</Text>
             </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.modalButton, { backgroundColor: '#D32F2F' }]}
-              onPress={onClose}
-            >
-              <Text style={styles.modalButtonText}>Cancel</Text>
+            <TouchableOpacity onPress={onClose} style={styles.cancelButton}>
+              <MaterialCommunityIcons name="close" size={20} color="#fff" />
+              <Text style={styles.buttonText}>Cancel</Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -88,48 +79,67 @@ export default function ModalForm({
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: {
+  overlay: {
     flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
     justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    padding: 20,
   },
   modalContent: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: '#fff',
+    borderRadius: 16,
     padding: 20,
-    borderRadius: 15,
-    width: '80%',
+    elevation: 10,
+    maxHeight: '90%',
   },
   modalTitle: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: 'bold',
+    marginBottom: 10,
     color: '#0288D1',
-    marginBottom: 20,
-    textAlign: 'center',
   },
-  modalInput: {
-    backgroundColor: '#F5F5F5',
-    borderRadius: 10,
-    padding: 10,
+  inputGroup: {
     marginBottom: 15,
-    fontSize: 16,
-    color: '#333',
   },
-  modalActions: {
+  input: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 16,
+  },
+  picker: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    fontSize: 16,
+    backgroundColor: '#f9f9f9',
+  },
+  buttonRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 10,
+    marginTop: 20,
   },
-  modalButton: {
-    flex: 1,
-    padding: 10,
-    borderRadius: 10,
+  saveButton: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 5,
+    backgroundColor: '#0288D1',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
   },
-  modalButtonText: {
-    color: '#FFFFFF',
+  cancelButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#D32F2F',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+  },
+  buttonText: {
+    color: '#fff',
     fontSize: 16,
-    fontWeight: '600',
+    marginLeft: 6,
   },
 });

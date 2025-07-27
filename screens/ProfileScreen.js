@@ -1,57 +1,105 @@
-import { StyleSheet, View, Text, TouchableOpacity, TextInput, Image, Alert } from 'react-native';
+import {
+  StyleSheet, View, Text, TouchableOpacity,
+  TextInput, Image, Alert, FlatList
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect } from 'react';
+import { getAuth, updatePassword, updateEmail } from 'firebase/auth';
+import { getFirestore, doc, getDoc, setDoc } from 'firebase/firestore';
 
-// Sample farmer data
-const initialFarmer = {
-  username: 'FarmerJohn',
-  dateOfBirth: '1980-05-15',
-};
+const AVATAR_SEEDS = ['CoolCat', 'Alien', 'Cowboy', 'Penguin', 'Dragon', 'Robot', 'Bunny', 'Octopus', 'Fox', 'Frog'];
 
 export default function ProfileScreen({ navigation }) {
-  const [farmer, setFarmer] = useState(initialFarmer);
+  const auth = getAuth();
+  const db = getFirestore();
+
+  const user = auth.currentUser;
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [avatarSeed, setAvatarSeed] = useState('Caleb');
   const [isEditing, setIsEditing] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState('');
 
   useEffect(() => {
-    // Generate avatar using DiceBear API based on username
-    const seed = farmer.username || 'default';
-    setAvatarUrl(`https://api.dicebear.com/9.x/avatars/svg?seed=${seed}`);
-  }, [farmer.username]);
+    const loadUser = async () => {
+      if (!user) return;
+      const docRef = doc(db, 'users', user.uid);
+      const docSnap = await getDoc(docRef);
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        setName(data.name || '');
+        setEmail(data.email || user.email);
+        setAvatarSeed(data.avatarSeed || 'Caleb');
+      } else {
+        setName(user.displayName || '');
+        setEmail(user.email);
+        setAvatarSeed('Caleb');
+      }
+    };
 
-  const handleEditToggle = () => {
-    if (isEditing) {
-      // Save changes (simulated)
-      Alert.alert('Profile Updated', 'Your profile has been updated successfully!');
+    loadUser();
+  }, [user]);
+
+  useEffect(() => {
+    setAvatarUrl(`https://api.dicebear.com/9.x/fun-emoji/png?seed=${avatarSeed}`);
+  }, [avatarSeed]);
+
+  const handleSave = async () => {
+    try {
+      await setDoc(doc(db, 'users', user.uid), {
+        name,
+        email,
+        avatarSeed,
+      });
+      if (user.email !== email) {
+        await updateEmail(user, email);
+      }
+      Alert.alert('Success', 'Profile updated successfully!');
+    } catch (error) {
+      Alert.alert('Error', error.message);
     }
-    setIsEditing(!isEditing);
+    setIsEditing(false);
   };
 
   const handleChangePassword = () => {
-    // Simulated password change (requires Firebase for actual implementation)
-    Alert.alert('Change Password', 'Password change feature coming soon!');
+    Alert.prompt(
+      'Change Password',
+      'Enter new password (min 6 characters):',
+      [
+        {
+          text: 'Cancel',
+          style: 'cancel',
+        },
+        {
+          text: 'Update',
+          onPress: async (newPass) => {
+            try {
+              if (newPass.length < 6) throw new Error('Password too short');
+              await updatePassword(user, newPass);
+              Alert.alert('Success', 'Password changed successfully');
+            } catch (err) {
+              Alert.alert('Error', err.message);
+            }
+          },
+        },
+      ],
+      'secure-text'
+    );
   };
 
   const handleSignOut = () => {
-    Alert.alert(
-      'Sign Out',
-      'Are you sure you want to sign out?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Sign Out',
-          style: 'destructive',
-          onPress: () => {
-            // Simulated sign-out (requires Firebase for actual implementation)
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'Welcome' }],
-            });
-          },
+    Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Sign Out',
+        style: 'destructive',
+        onPress: () => {
+          auth.signOut();
+          navigation.reset({ index: 0, routes: [{ name: 'Welcome' }] });
         },
-      ]
-    );
+      },
+    ]);
   };
 
   return (
@@ -61,51 +109,65 @@ export default function ProfileScreen({ navigation }) {
           <MaterialCommunityIcons name="arrow-left" size={30} color="#4CAF50" />
         </TouchableOpacity>
         <Text style={styles.title}>Profile</Text>
-        <TouchableOpacity onPress={handleEditToggle}>
+        <TouchableOpacity onPress={isEditing ? handleSave : () => setIsEditing(true)}>
           <MaterialCommunityIcons
-            name={isEditing ? 'save-outline' : 'pencil-outline'}
+            name={isEditing ? 'content-save' : 'pencil-outline'}
             size={30}
             color="#0288D1"
           />
         </TouchableOpacity>
       </View>
+
       <View style={styles.content}>
-        <Image
-          source={{ uri: avatarUrl }}
-          style={styles.avatar}
-          resizeMode="contain"
-        />
+        <Image source={{ uri: avatarUrl }} style={styles.avatar} resizeMode="contain" />
+
+        {isEditing && (
+          <FlatList
+            data={AVATAR_SEEDS}
+            keyExtractor={(item) => item}
+            horizontal
+            contentContainerStyle={styles.avatarList}
+            renderItem={({ item }) => (
+              <TouchableOpacity onPress={() => setAvatarSeed(item)}>
+                <Image
+                  source={{ uri: `https://api.dicebear.com/9.x/fun-emoji/png?seed=${item}` }}
+                  style={[
+                    styles.selectableAvatar,
+                    item === avatarSeed && { borderColor: '#0288D1', borderWidth: 2 },
+                  ]}
+                />
+              </TouchableOpacity>
+            )}
+          />
+        )}
+
         <View style={styles.fieldContainer}>
-          <Text style={styles.label}>Username</Text>
+          <Text style={styles.label}>Name</Text>
           <TextInput
             style={[styles.input, !isEditing && styles.inputDisabled]}
-            value={farmer.username}
-            onChangeText={(text) => setFarmer({ ...farmer, username: text })}
+            value={name}
+            onChangeText={setName}
             editable={isEditing}
           />
         </View>
+
         <View style={styles.fieldContainer}>
-          <Text style={styles.label}>Date of Birth</Text>
+          <Text style={styles.label}>Email</Text>
           <TextInput
             style={[styles.input, !isEditing && styles.inputDisabled]}
-            value={farmer.dateOfBirth}
-            onChangeText={(text) => setFarmer({ ...farmer, dateOfBirth: text })}
+            value={email}
+            onChangeText={setEmail}
             editable={isEditing}
-            placeholder="YYYY-MM-DD"
+            keyboardType="email-address"
+            autoCapitalize="none"
           />
         </View>
-        <TouchableOpacity
-          style={styles.actionButton}
-          onPress={handleChangePassword}
-          disabled={isEditing}
-        >
+
+        <TouchableOpacity style={styles.actionButton} onPress={handleChangePassword} disabled={isEditing}>
           <Text style={styles.actionButtonText}>Change Password</Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.actionButton, styles.signOutButton]}
-          onPress={handleSignOut}
-          disabled={isEditing}
-        >
+
+        <TouchableOpacity style={[styles.actionButton, styles.signOutButton]} onPress={handleSignOut} disabled={isEditing}>
           <Text style={styles.actionButtonText}>Sign Out</Text>
         </TouchableOpacity>
       </View>
@@ -172,11 +234,11 @@ const styles = StyleSheet.create({
     width: '80%',
     alignItems: 'center',
     marginVertical: 10,
-shadowColor: '#000',           // Shadow color
-  shadowOffset: { width: 0, height: 2 }, // Shadow offset (x, y)
-  shadowOpacity: 0.2,           // Shadow transparency
-  shadowRadius: 5,              // Shadow blur radius
-  elevation: 3,                 // Elevation for Android
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
   },
   signOutButton: {
     backgroundColor: '#D32F2F',
@@ -185,5 +247,18 @@ shadowColor: '#000',           // Shadow color
     color: '#FFFFFF',
     fontSize: 16,
     fontWeight: 'bold',
+  },
+  avatarList: {
+    marginVertical: 15,
+    paddingHorizontal: 0,
+    alignItems: 'center',
+    backgroundColor: '#F5F5F5',
+  },
+  selectableAvatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    marginHorizontal: 8,
+    backgroundColor: '#EEE',
   },
 });

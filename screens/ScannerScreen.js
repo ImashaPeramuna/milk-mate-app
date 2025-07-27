@@ -4,10 +4,19 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect, useRef } from 'react';
 import { Animated } from 'react-native';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, query, where, onSnapshot, addDoc } from 'firebase/firestore';
+import { Timestamp } from 'firebase/firestore';
+import ModalForm from '../components/ModalForm';
 import CowDiseaseDetector from '../services/CowDiseaseDetector';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const SCREEN_HEIGHT = Dimensions.get('window').height;
+
+// Form fields for cow selection
+const cowFields = [
+  { name: 'cowId', placeholder: 'Select Cow', type: 'select', options: [], required: true },
+];
 
 export default function ScannerScreen({ navigation }) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -16,11 +25,54 @@ export default function ScannerScreen({ navigation }) {
   const [isScanning, setIsScanning] = useState(false);
   const [detectedDisease, setDetectedDisease] = useState(null);
   const [capturedImage, setCapturedImage] = useState(null);
+  const [cows, setCows] = useState([]);
+  const [selectedCow, setSelectedCow] = useState(null);
+  const [modalVisible, setModalVisible] = useState(false);
   const cameraRef = useRef(null);
   const scanAnimation = useRef(new Animated.Value(0)).current;
   const lastDetectionTime = useRef(0);
   const DETECTION_INTERVAL = 1000; // 1 second between detections
   const backgroundAnimation = useRef(new Animated.Value(0)).current;
+
+  const auth = getAuth();
+  const db = getFirestore();
+  const [user, setUser] = useState(auth.currentUser);
+
+  // Monitor auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (!currentUser) {
+        Alert.alert('Error', 'User not authenticated. Please log in.');
+        navigation.navigate('Login');
+      }
+      setUser(currentUser);
+    });
+    return () => unsubscribe();
+  }, [navigation]);
+
+  // Fetch cows for dropdown
+  useEffect(() => {
+    if (!user) return;
+
+    const cowsQuery = query(collection(db, 'cows'), where('userId', '==', user.uid));
+    const unsubscribeCows = onSnapshot(cowsQuery, (snapshot) => {
+      const cowData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        cowId: doc.data().cowId.toString(), // Ensure cowId is a string
+        cowName: doc.data().name || `Cow ${doc.data().cowId}`,
+      }));
+      setCows(cowData);
+      console.log('Fetched cows:', cowData);
+      if (cowData.length === 0) {
+        Alert.alert('Warning', 'No cows found. Please add a cow to proceed with scanning.');
+      }
+    }, (error) => {
+      console.error('Error fetching cows:', error);
+      Alert.alert('Error', 'Failed to fetch cow data: ' + error.message);
+    });
+
+    return () => unsubscribeCows();
+  }, [user]);
 
   useEffect(() => {
     if (isScanning) {
@@ -72,11 +124,26 @@ export default function ScannerScreen({ navigation }) {
 
   const backgroundColor = backgroundAnimation.interpolate({
     inputRange: [0, 1],
-    outputRange: ['transparent', '#4CAF50'], // Green for MilkMate theme
+    outputRange: ['transparent', '#4CAF50'],
   });
 
+  const handleSelectCow = (data) => {
+    const selectedCowId = data.cowId.split(' ')[0];
+    const cow = cows.find(c => c.cowId === selectedCowId);
+    if (cow) {
+      setSelectedCow(cow);
+      setModalVisible(false);
+      Alert.alert('Success', `Selected cow: ${cow.cowName} (${cow.cowId})`);
+    } else {
+      Alert.alert('Error', 'Please select a valid cow.');
+    }
+  };
+
   const handleCapture = async () => {
-    if (!cameraReady || isProcessing) {
+    if (!cameraReady || isProcessing || !selectedCow) {
+      if (!selectedCow) {
+        Alert.alert('Error', 'Please select a cow before scanning.');
+      }
       return;
     }
 
@@ -109,16 +176,79 @@ export default function ScannerScreen({ navigation }) {
           `Detected: ${bestMatch.class}\nConfidence: ${(bestMatch.confidence * 100).toFixed(1)}%\nSuggestion: ${bestMatch.suggestion || 'Consult a veterinarian.'}`,
           [
             {
-              text: 'OK',
+              text: 'Cancel',
               style: 'cancel',
+              onPress: () => {
+                setIsScanning(false);
+                setCapturedImage(null);
+                setDetectedDisease(null);
+              },
+            },
+            {
+              text: 'Confirm',
+              onPress: async () => {
+                try {
+                  const record = {
+                    cowId: selectedCow.cowId,
+                    cowName: selectedCow.cowName,
+                    date: Timestamp.fromDate(new Date()),
+                    userId: user.uid,
+                    status: bestMatch.class,
+                    notes: `Confidence: ${(bestMatch.confidence * 100).toFixed(1)}%. Suggestion: ${bestMatch.suggestion || 'Consult a veterinarian.'}`,
+                  };
+
+                  await addDoc(collection(db, 'healthRecords'), record);
+                  Alert.alert('Success', 'Health record saved successfully!');
+                } catch (error) {
+                  console.error('Error saving health record:', error);
+                  Alert.alert('Error', 'Failed to save health record: ' + error.message);
+                } finally {
+                  setIsScanning(false);
+                  setCapturedImage(null);
+                  setDetectedDisease(null);
+                }
+              },
             },
           ]
         );
       } else {
         Alert.alert(
           'No Disease Detected',
-          'No disease was detected in the captured image. Please try again.',
-          [{ text: 'OK' }]
+          'No disease was detected. Would you like to save this as a healthy record?',
+          [
+            {
+              text: 'Cancel',
+              style: 'cancel',
+              onPress: () => {
+                setIsScanning(false);
+                setCapturedImage(null);
+              },
+            },
+            {
+              text: 'Confirm',
+              onPress: async () => {
+                try {
+                  const record = {
+                    cowId: selectedCow.cowId,
+                    cowName: selectedCow.cowName,
+                    date: Timestamp.fromDate(new Date()),
+                    userId: user.uid,
+                    status: 'Healthy',
+                    notes: 'No disease detected via scan.',
+                  };
+
+                  await addDoc(collection(db, 'healthRecords'), record);
+                  Alert.alert('Success', 'Health record saved successfully!');
+                } catch (error) {
+                  console.error('Error saving health record:', error);
+                  Alert.alert('Error', 'Failed to save health record: ' + error.message);
+                } finally {
+                  setIsScanning(false);
+                  setCapturedImage(null);
+                }
+              },
+            },
+          ]
         );
       }
     } catch (error) {
@@ -130,8 +260,6 @@ export default function ScannerScreen({ navigation }) {
       );
     } finally {
       setIsProcessing(false);
-      setIsScanning(false);
-      setCapturedImage(null);
     }
   };
 
@@ -184,19 +312,33 @@ export default function ScannerScreen({ navigation }) {
 
             <View style={styles.scanFrameContainer}>
               <Text style={styles.scanText}>
-                {isProcessing
-                  ? 'Processing...'
-                  : 'Position the cow within the camera view (hold phone steady)'}
+                {selectedCow
+                  ? `Selected Cow: ${selectedCow.cowName} (${selectedCow.cowId})`
+                  : 'Please select a cow to scan'}
               </Text>
+              <TouchableOpacity
+                style={[styles.selectCowButton, { opacity: cows.length === 0 ? 0.5 : 1 }]}
+                onPress={() => {
+                  if (cows.length === 0) {
+                    Alert.alert('Error', 'No cows available. Please add a cow first.');
+                    return;
+                  }
+                  setModalVisible(true);
+                }}
+                disabled={cows.length === 0}
+              >
+                <MaterialCommunityIcons name="cow" size={24} color="#FFF" />
+                <Text style={styles.selectCowButtonText}>Select Cow</Text>
+              </TouchableOpacity>
             </View>
 
             <View style={styles.captureButtonContainer}>
               <TouchableOpacity
-                style={[styles.captureButton, isProcessing && styles.captureButtonDisabled]}
+                style={[styles.captureButton, (!cameraReady || isProcessing || !selectedCow) && styles.captureButtonDisabled]}
                 onPress={handleCapture}
                 onPressIn={handlePressIn}
                 onPressOut={handlePressOut}
-                disabled={isProcessing}
+                disabled={!cameraReady || isProcessing || !selectedCow}
               >
                 <Animated.View style={[styles.captureButtonInner, { backgroundColor }]} />
               </TouchableOpacity>
@@ -216,6 +358,16 @@ export default function ScannerScreen({ navigation }) {
           <Text style={styles.scanningText}>Scanning for diseases...</Text>
         </View>
       )}
+      <ModalForm
+        visible={modalVisible}
+        onClose={() => setModalVisible(false)}
+        onSave={handleSelectCow}
+        fields={cowFields.map(field => ({
+          ...field,
+          options: cows.map(cow => `${cow.cowId} (${cow.cowName})`),
+        }))}
+        title="Select Cow for Scanning"
+      />
     </SafeAreaView>
   );
 }
@@ -261,8 +413,25 @@ const styles = StyleSheet.create({
   scanText: {
     color: '#4CAF50',
     fontSize: 16,
-    marginTop: 20,
+    marginBottom: 20,
     textAlign: 'center',
+  },
+  selectCowButton: {
+    flexDirection: 'row',
+    backgroundColor: '#6B3A0A',
+    borderRadius: 8,
+    padding: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#4A2F0C',
+    marginBottom: 20,
+  },
+  selectCowButtonText: {
+    color: '#FFF',
+    fontSize: 16,
+    fontWeight: '600',
+    marginLeft: 10,
   },
   captureButtonContainer: {
     position: 'absolute',

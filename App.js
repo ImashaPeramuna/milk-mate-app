@@ -1,9 +1,12 @@
+// App.js
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useState, useEffect } from 'react';
+import { I18nManager } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { onAuthStateChanged } from 'firebase/auth';
+import i18n, { initI18n } from './i18n';
 import { auth } from './firebaseConfig';
 
 import WelcomeScreen from './screens/WelcomeScreen';
@@ -28,7 +31,17 @@ export default function App() {
   const [isLoggedIn, setIsLoggedIn] = useState(null);
 
   useEffect(() => {
-    // Check first launch
+    initI18n();
+    i18n.on('languageChanged', (lng) => {
+      if (lng === 'ta') {
+        I18nManager.allowRTL(true);
+        I18nManager.forceRTL(true);
+      } else {
+        I18nManager.allowRTL(false);
+        I18nManager.forceRTL(false);
+      }
+    });
+
     const checkFirstLaunch = async () => {
       try {
         const hasLaunched = await AsyncStorage.getItem('hasLaunched');
@@ -39,18 +52,17 @@ export default function App() {
           setIsFirstLaunch(false);
         }
       } catch (error) {
+        console.error('Error checking first launch:', error);
         setIsFirstLaunch(true);
       }
     };
 
-    // Check authentication state
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setIsLoggedIn(!!user);
     });
 
     checkFirstLaunch();
 
-    // Cleanup subscription
     return () => unsubscribe();
   }, []);
 
@@ -61,8 +73,8 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <NavigationContainer>
-        <Stack.Navigator 
-          initialRouteName={isFirstLaunch && !isLoggedIn ? "Welcome" : isLoggedIn ? "Home" : "Login"}
+        <Stack.Navigator
+          initialRouteName={isFirstLaunch && !isLoggedIn ? 'Welcome' : isLoggedIn ? 'Home' : 'Login'}
           screenOptions={{
             headerShown: false,
           }}

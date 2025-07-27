@@ -2,18 +2,25 @@ import { StyleSheet, View, TouchableOpacity, Image } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { useState, useEffect } from 'react';
-
-// Sample farmer data (same as HomeScreen)
-const farmer = {
-  username: 'JohnDoe',
-};
+import { onAuthStateChanged, getAuth } from 'firebase/auth';
 
 export default function BottomBar() {
   const navigation = useNavigation();
   const [avatarUrl, setAvatarUrl] = useState('');
+  const defaultAvatar = 'https://api.dicebear.com/9.x/fun-emoji/png?seed=Caleb';
 
   useEffect(() => {
-    setAvatarUrl(`https://api.dicebear.com/9.x/avatars/svg?seed=${farmer.username}`);
+    const auth = getAuth();
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        const emailSeed = encodeURIComponent(user.email || 'default');
+        setAvatarUrl(`https://api.dicebear.com/9.x/avatars/png?seed=${emailSeed}`);
+      } else {
+        setAvatarUrl(defaultAvatar);
+      }
+    });
+
+    return () => unsubscribe();
   }, []);
 
   return (
@@ -35,9 +42,9 @@ export default function BottomBar() {
         onPress={() => navigation.navigate('Profile')}
       >
         <Image
-          source={{ uri: avatarUrl || 'https://api.dicebear.com/9.x/fun-emoji/svg?seed=default' }}
+          source={{ uri: avatarUrl || defaultAvatar }}
           style={styles.profileAvatar}
-          onError={() => setAvatarUrl('https://api.dicebear.com/9.x/fun-emoji/svg?seed=default')}
+          onError={() => setAvatarUrl(defaultAvatar)}
         />
       </TouchableOpacity>
     </View>
@@ -47,7 +54,7 @@ export default function BottomBar() {
 const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
-    backgroundColor: '#0288D1', // Matches HomeScreen's blue tones
+    backgroundColor: '#0288D1',
     justifyContent: 'space-around',
     alignItems: 'center',
     paddingVertical: 10,
@@ -58,11 +65,10 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     elevation: 5,
-    shadowColor: '#000',           // Shadow color
-  shadowOffset: { width: 0, height: 2 }, // Shadow offset (x, y)
-  shadowOpacity: 0.2,           // Shadow transparency
-  shadowRadius: 5,              // Shadow blur radius
-  elevation: 3,                 // Elevation for Android
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
   },
   tab: {
     flex: 1,
@@ -73,5 +79,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
   },
 });

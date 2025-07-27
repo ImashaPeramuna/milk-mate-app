@@ -22,19 +22,20 @@ export default function HomeScreen({ navigation }) {
     { name: 'Calendar', icon: 'calendar', screen: 'Calendar', color: '#A3BFFA', textColor: '#FFFFFF' },
   ];
 
+  const defaultAvatarUrl = 'https://api.dicebear.com/9.x/fun-emoji/png?seed=Caleb';
+
   useEffect(() => {
     async function initialize() {
-      // Load fonts
       await Font.loadAsync({
         ...MaterialCommunityIcons.font,
       });
       setFontLoaded(true);
 
-      // Check authentication state
       const unsubscribe = checkAuthState((authState) => {
         if (authState.isLoggedIn && authState.user) {
           setUserData(authState.user);
-          setAvatarUrl(`https://api.dicebear.com/9.x/avatars/svg?seed=${authState.user.email}`);
+          const sanitizedEmail = encodeURIComponent(authState.user.email);
+          setAvatarUrl(`https://api.dicebear.com/9.x/avatars/png?seed=${sanitizedEmail}`);
         } else if (authState.error) {
           Alert.alert('Error', authState.error);
           navigation.navigate('Login');
@@ -43,7 +44,6 @@ export default function HomeScreen({ navigation }) {
         }
       });
 
-      // Start animation
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 1000,
@@ -51,7 +51,6 @@ export default function HomeScreen({ navigation }) {
         useNativeDriver: true,
       }).start();
 
-      // Cleanup subscription
       return () => unsubscribe();
     }
 
@@ -65,8 +64,6 @@ export default function HomeScreen({ navigation }) {
       Alert.alert('Error', error.message);
     }
   };
-
-  const defaultAvatarUrl = 'https://api.dicebear.com/9.x/fun-emoji/svg?seed=Caleb';
 
   if (!fontLoaded || !userData) {
     return (
@@ -89,6 +86,7 @@ export default function HomeScreen({ navigation }) {
           <TouchableOpacity 
             onPress={() => navigation.navigate('Profile')} 
             style={styles.profileAvatarWrapper}
+            activeOpacity={0.7}
           >
             <Image
               source={{ uri: avatarUrl || defaultAvatarUrl }}
@@ -99,7 +97,11 @@ export default function HomeScreen({ navigation }) {
           <Text style={styles.title}>Dashboard</Text>
           <Text style={styles.subtitle}>Welcome, {userData.name}</Text>
           <View style={styles.headerIcons}>
-            <TouchableOpacity onPress={() => navigation.navigate('Notifications')}>
+            <TouchableOpacity 
+              onPress={() => navigation.navigate('Notifications')} 
+              style={styles.iconButton}
+              activeOpacity={0.7}
+            >
               <MaterialCommunityIcons
                 name="bell-outline"
                 size={30}
@@ -108,18 +110,21 @@ export default function HomeScreen({ navigation }) {
             </TouchableOpacity>
             <TouchableOpacity 
               onPress={() => navigation.navigate('Settings')} 
-              style={{ marginLeft: 15 }}
+              style={[styles.iconButton, { marginLeft: 15 }]}
+              activeOpacity={0.7}
             >
               <MaterialCommunityIcons name="cog-outline" size={30} color="#FFFFFF" />
             </TouchableOpacity>
             <TouchableOpacity 
               onPress={handleLogout} 
-              style={{ marginLeft: 15 }}
+              style={[styles.iconButton, { marginLeft: 15 }]}
+              activeOpacity={0.7}
             >
               <MaterialCommunityIcons name="logout" size={30} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
         </View>
+        <View style={styles.headerBottomBox} />
       </View>
 
       {/* Content Section */}
@@ -164,15 +169,13 @@ export default function HomeScreen({ navigation }) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#F5F5F5',
+    backgroundColor: 'rgba(0, 0, 139, 0.6)',
   },
   header: {
-    height: 200,
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    zIndex: 0,
+    height: 250,
+    position: 'relative',
+    zIndex: 10,
+    marginTop: -35,
   },
   headerImage: {
     width: '100%',
@@ -186,14 +189,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingTop: 40,
   },
+  headerBottomBox: {
+    position: 'absolute',
+    bottom: 0,
+    width: '100%',
+    height: 20,
+    borderColor: '#FFFFFF',
+    borderWidth: 20,
+    borderTopLeftRadius: 30,
+    borderTopRightRadius: 30,
+    borderBottomWidth: 0,
+  },
   profileAvatarWrapper: {
     position: 'absolute',
-    top: 10,
-    left: 10,
+    top: 35,
+    left: 20,
+    zIndex: 11,
   },
   profileAvatar: {
-    width: 40,
-    height: 40,
+    width: 35,
+    height: 35,
+    borderColor: '#FFFFFF',
+    borderWidth: 2,
     borderRadius: 20,
   },
   title: {
@@ -210,19 +227,20 @@ const styles = StyleSheet.create({
   },
   headerIcons: {
     position: 'absolute',
-    top: 25,
-    right: 15,
+    top: 35,
+    right: 20,
     flexDirection: 'row',
     gap: 5,
+    zIndex: 11,
+  },
+  iconButton: {
+    padding: 10,
   },
   contentContainer: {
-    flex: 1,
-    marginTop: 180,
-    borderTopLeftRadius: 30,
-    borderTopRightRadius: 30,
+    flexGrow: 1,
+    marginTop: 0,
     backgroundColor: '#FFFFFF',
-    overflow: 'hidden',
-    zIndex: 1,
+    zIndex: 0,
   },
   content: {
     padding: 20,
@@ -257,14 +275,12 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginTop: 10,
     textAlign: 'center',
-    color: '#ffff',
   },
   buttonDescription: {
     fontSize: 12,
     textAlign: 'center',
     marginTop: 5,
     opacity: 0.8,
-    color: '#ffff',
   },
   loadingContainer: {
     flex: 1,

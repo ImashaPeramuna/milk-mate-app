@@ -1,18 +1,59 @@
+// screens/SettingsScreen.js
 import { StyleSheet, View, Text, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import NetInfo from '@react-native-community/netinfo';
+import { useTranslation } from 'react-i18next';
+import i18n, { initI18n } from '../i18n'; // Adjust path
 
 export default function SettingsScreen({ navigation }) {
-  const [language, setLanguage] = useState('English');
+  const [language, setLanguage] = useState(i18n.language || 'en');
+  const [isOnline, setIsOnline] = useState(true);
+  const { t } = useTranslation('settings');
 
-  const changeLanguage = (lang) => {
-    setLanguage(lang);
-    Alert.alert('Language Changed', `App language set to ${lang}`);
+  useEffect(() => {
+    initI18n().then(() => {
+      setLanguage(i18n.language);
+    });
+
+    // Monitor network status
+    const unsubscribe = NetInfo.addEventListener(state => {
+      setIsOnline(state.isConnected);
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  const changeLanguage = async (lang) => {
+    try {
+      await AsyncStorage.setItem('appLanguage', lang);
+      await i18n.changeLanguage(lang);
+      setLanguage(lang);
+      Alert.alert(
+        t('languageChanged'),
+        t('languageChangedMessage', { 0: lang })
+      );
+    } catch (error) {
+      console.error('Error changing language:', error);
+      Alert.alert('Error', t('errorChangeLanguage'));
+    }
   };
 
-  const syncData = () => {
-    Alert.alert('Sync Data', 'Offline data synced successfully!');
+  const syncData = async () => {
+    if (!isOnline) {
+      Alert.alert(t('noConnection'), t('noConnectionMessage'));
+      return;
+    }
+
+    try {
+      // Placeholder for Firestore sync (handled automatically by offline persistence)
+      Alert.alert(t('syncSuccess'), t('syncSuccessMessage'));
+    } catch (error) {
+      console.error('Error syncing data:', error);
+      Alert.alert('Error', t('errorSyncData', { 0: error.message }));
+    }
   };
 
   return (
@@ -21,34 +62,34 @@ export default function SettingsScreen({ navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={30} color="#4CAF50" />
         </TouchableOpacity>
-        <Text style={styles.title}>Settings</Text>
+        <Text style={styles.title}>{t('title')}</Text>
       </View>
       <View style={styles.content}>
-        <Text style={styles.sectionTitle}>Language</Text>
+        <Text style={styles.sectionTitle}>{t('language')}</Text>
         <View style={styles.optionRow}>
           <TouchableOpacity
-            style={[styles.optionButton, language === 'English' && styles.selectedOption]}
-            onPress={() => changeLanguage('English')}
+            style={[styles.optionButton, language === 'en' && styles.selectedOption]}
+            onPress={() => changeLanguage('en')}
           >
             <Text style={styles.optionText}>English</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.optionButton, language === 'Sinhala' && styles.selectedOption]}
-            onPress={() => changeLanguage('Sinhala')}
+            style={[styles.optionButton, language === 'si' && styles.selectedOption]}
+            onPress={() => changeLanguage('si')}
           >
             <Text style={styles.optionText}>Sinhala</Text>
           </TouchableOpacity>
           <TouchableOpacity
-            style={[styles.optionButton, language === 'Tamil' && styles.selectedOption]}
-            onPress={() => changeLanguage('Tamil')}
+            style={[styles.optionButton, language === 'ta' && styles.selectedOption]}
+            onPress={() => changeLanguage('ta')}
           >
             <Text style={styles.optionText}>Tamil</Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.sectionTitle}>Data Sync</Text>
+        <Text style={styles.sectionTitle}>{t('syncData')}</Text>
         <TouchableOpacity style={styles.syncButton} onPress={syncData}>
           <MaterialCommunityIcons name="sync-outline" size={24} color="#FFFFFF" />
-          <Text style={styles.syncButtonText}>Sync Offline Data</Text>
+          <Text style={styles.syncButtonText}>{t('syncData')}</Text>
         </TouchableOpacity>
       </View>
     </SafeAreaView>

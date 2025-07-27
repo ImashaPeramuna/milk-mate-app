@@ -1,63 +1,427 @@
-import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Platform } from 'react-native';
+import { StyleSheet, View, Text, TouchableOpacity, ScrollView, Platform, Alert } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
+import { getFirestore, collection, query, where, onSnapshot, addDoc, doc, deleteDoc, updateDoc } from 'firebase/firestore';
+import { Timestamp } from 'firebase/firestore';
+import ModalForm from '../components/ModalForm';
+
+// Form fields for health and feeding records
+const healthFields = [
+  { name: 'cowId', placeholder: 'Select Cow', type: 'select', options: [], required: true },
+  { name: 'status', placeholder: 'Health Status (e.g., Healthy, Sick)', type: 'text', required: true },
+  { name: 'notes', placeholder: 'Notes (optional)', type: 'text' },
+];
+
+const feedingFields = [
+  { name: 'cowId', placeholder: 'Select Cow', type: 'select', options: [], required: true },
+  { name: 'feedType', placeholder: 'Feed Type (e.g., Hay, Grain)', type: 'text', required: true },
+  { name: 'quantity', placeholder: 'Quantity (e.g., 10kg)', type: 'text', required: true },
+];
 
 export default function HealthFeedingScreen({ navigation }) {
   const insets = useSafeAreaInsets();
-  const [healthRecords, setHealthRecords] = useState([
-    { id: 1, cowId: 'COW001', date: '2025-05-27', status: 'Healthy', notes: 'Routine checkup' },
-    { id: 2, cowId: 'COW002', date: '2025-05-26', status: 'Under Observation', notes: 'Slight fever' },
-  ]);
-  const [feedingRecords, setFeedingRecords] = useState([
-    { id: 1, cowId: 'COW001', date: '2025-05-27', feedType: 'Hay', quantity: '10kg' },
-    { id: 2, cowId: 'COW002', date: '2025-05-27', feedType: 'Grain', quantity: '5kg' },
-  ]);
+  const [activeTab, setActiveTab] = useState('health'); // 'health' or 'feeding'
+  const [healthRecords, setHealthRecords] = useState([]);
+  const [feedingRecords, setFeedingRecords] = useState([]);
+  const [cows, setCows] = useState([]);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [editRecord, setEditRecord] = useState(null);
+  const [editType, setEditType] = useState(null); // 'health' or 'feeding'
+  const [lastDeletedRecord, setLastDeletedRecord] = useState(null);
+
+  const auth = getAuth();
+  const db = getFirestore();
+  const [user, setUser] = useState(auth.currentUser);
+
+  // Monitor auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (!currentUser) {
+        Alert.alert('Error', 'User not authenticated. Please log in.');
+        navigation.navigate('Login');
+      }
+      setUser(currentUser);
+    });
+    return () => unsubscribe();
+  }, [navigation]);
+
+  // Fetch cows for dropdown
+  useEffect(() => {
+    if (!user) return;
+
+    const cowsQuery = query(collection(db, 'cows'), where('userId', '==', user.uid));
+    const unsubscribeCows = onSnapshot(cowsQuery, (snapshot) => {
+      const cowData = snapshot.docs.map(doc => ({
+        id: doc.id,
+        cowId: doc.data().cowId.toString(), // Ensure cowId is a string
+        cowName: doc.data().name || `Cow ${doc.data().cowId}`,
+      }));
+      setCows(cowData);
+      console.log('Fetched cows:', cowData); // Debug log
+      if (cowData.length === 0) {
+        Alert.alert('Warning', 'No cows found. Please add a cow to record health or feeding data.');
+      }
+    }, (error) => {
+      console.error('Error fetching cows:', error);
+      Alert.alert('Error', 'Failed to fetch cow data: ' + error.message);
+    });
+
+    return () => unsubscribeCows();
+  }, [user]);
+
+  // Fetch health records
+  useEffect(() => {
+    if (!user) return;
+
+    const healthQuery = query(collection(db, 'healthRecords'), where('userId', '==', user.uid));
+    const unsubscribeHealth = onSnapshot(healthQuery, (snapshot) => {
+      const healthData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      setHealthRecords(healthData);
+      console.log('Fetched health records:', healthData); // Debug log
+    }, (error) => {
+      console.error('Error fetching health records:', error);
+      Alert.alert('Error', 'Failed to fetch health records: ' + error.message);
+    });
+
+    return () => unsubscribeHealth;
+  }, [user]);
+
+  // Fetch feeding records
+  useEffect(() => {
+    if (!user) return;
+
+    const feedingQuery = query(collection(db, 'feedingRecords'), where('userId', '==', user.uid));
+    const unsubscribeFeeding = onSnapshot(feedingQuery, (snapshot) => {
+      const feedingData = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+      setFeedingRecords(feedingData);
+      console.log('Fetched feeding records:', feedingData); // Debug log
+    }, (error) => {
+      console.error('Error fetching feeding records:', error);
+      Alert.alert('Error', 'Failed to fetch feeding records: ' + error.message);
+    });
+
+    return () => unsubscribeFeeding;
+  }, [user]);
+
+  // Handle adding or updating records
+  const handleSaveRecord = useCallback(async (data) => {
+    if (!user) {
+      Alert.alert('Error', 'User not authenticated.');
+      return;
+    }
+
+    // Validate required fields
+    const requiredFields = editType === 'health' ? ['cowId', 'status'] : ['cowId', 'feedType', 'quantity'];
+    for (const field of requiredFields) {
+      if (!data[field] || (typeof data[field] === 'string' && data[field].trim() === '')) {
+        Alert.alert('Error', `Please fill in the ${field === 'cowId' ? 'Cow' : field} field.`);
+        return;
+      }
+    }
+
+    // Extract cowId from the dropdown value (e.g., "11 (jvnowlen)" -> "11")
+    const selectedCowId = data.cowId.split(' ')[0];
+    const selectedCow = cows.find(cow => cow.cowId === selectedCowId);
+    if (!selectedCow) {
+      Alert.alert('Error', 'Please select a valid cow.');
+      return;
+    }
+
+    // Create record without including data.cowId to avoid incorrect format
+    const { cowId, ...otherData } = data; // Exclude cowId from data spread
+    const record = {
+      cowId: selectedCow.cowId, // Use the clean cowId (e.g., "11")
+      cowName: selectedCow.cowName,
+      date: Timestamp.fromDate(new Date()),
+      userId: user.uid,
+      ...otherData,
+    };
+
+    try {
+      const collectionName = editType === 'health' ? 'healthRecords' : 'feedingRecords';
+      const optimisticRecord = { ...record, id: editRecord ? editRecord.id : Date.now().toString() };
+
+      if (editType === 'health') {
+        setHealthRecords(prev => {
+          if (editRecord) {
+            return prev.map(r => (r.id === editRecord.id ? optimisticRecord : r));
+          }
+          return [optimisticRecord, ...prev];
+        });
+      } else {
+        setFeedingRecords(prev => {
+          if (editRecord) {
+            return prev.map(r => (r.id === editRecord.id ? optimisticRecord : r));
+          }
+          return [optimisticRecord, ...prev];
+        });
+      }
+
+      if (editRecord) {
+        const recordRef = doc(db, collectionName, editRecord.id);
+        await updateDoc(recordRef, record);
+      } else {
+        await addDoc(collection(db, collectionName), record);
+      }
+
+      setModalVisible(false);
+      setEditRecord(null);
+      setEditType(null);
+      Alert.alert('Success', editRecord ? 'Record updated successfully!' : 'Record added successfully!');
+    } catch (error) {
+      console.error('Error saving record:', error);
+      if (editType === 'health') {
+        setHealthRecords(prev => {
+          if (editRecord) {
+            return prev.map(r => (r.id === editRecord.id ? editRecord : r));
+          }
+          return prev.filter(r => r.id !== optimisticRecord.id);
+        });
+      } else {
+        setFeedingRecords(prev => {
+          if (editRecord) {
+            return prev.map(r => (r.id === editRecord.id ? editRecord : r));
+          }
+          return prev.filter(r => r.id !== optimisticRecord.id);
+        });
+      }
+      Alert.alert('Error', 'Failed to save record: ' + error.message);
+    }
+  }, [user, cows, editRecord, editType]);
+
+  // Handle editing a record
+  const handleEditRecord = useCallback((record, type) => {
+    // Format cowId for dropdown compatibility, handling legacy records and numbers
+    const formattedCowId = record.cowId
+      ? typeof record.cowId === 'string' && record.cowId.includes(' ')
+        ? record.cowId
+        : `${record.cowId} (${record.cowName})`
+      : `${record.cowName}`; // Fallback if cowId is undefined
+    const formattedRecord = {
+      ...record,
+      cowId: formattedCowId,
+    };
+    setEditRecord(formattedRecord);
+    setEditType(type);
+    setModalVisible(true);
+  }, []);
+
+  // Handle deleting a record with undo option
+  const handleDeleteRecord = useCallback((record, type) => {
+    // Use clean cowId for alert
+    const displayCowId = record.cowId
+      ? typeof record.cowId === 'string' && record.cowId.includes(' ')
+        ? record.cowId.split(' ')[0]
+        : record.cowId.toString()
+      : record.cowName;
+    Alert.alert(
+      'Delete Record',
+      `Are you sure you want to delete this ${type} record for ${displayCowId}?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const collectionName = type === 'health' ? 'healthRecords' : 'feedingRecords';
+              if (type === 'health') {
+                setHealthRecords(prev => prev.filter(r => r.id !== record.id));
+              } else {
+                setFeedingRecords(prev => prev.filter(r => r.id !== record.id));
+              }
+              setLastDeletedRecord({ record, type });
+
+              const recordRef = doc(db, collectionName, record.id);
+              await deleteDoc(recordRef);
+
+              Alert.alert(
+                'Success',
+                'Record deleted successfully!',
+                [
+                  {
+                    text: 'Undo',
+                    onPress: async () => {
+                      try {
+                        await addDoc(collection(db, collectionName), {
+                          ...lastDeletedRecord.record,
+                          userId: user.uid,
+                        });
+                        setLastDeletedRecord(null);
+                        Alert.alert('Success', 'Record restored successfully!');
+                      } catch (error) {
+                        console.error('Error restoring record:', error);
+                        if (lastDeletedRecord.type === 'health') {
+                          setHealthRecords(prev => [...prev, lastDeletedRecord.record]);
+                        } else {
+                          setFeedingRecords(prev => [...prev, lastDeletedRecord.record]);
+                        }
+                        Alert.alert('Error', 'Failed to restore record: ' + error.message);
+                      }
+                    },
+                  },
+                  { text: 'OK' },
+                ]
+              );
+            } catch (error) {
+              console.error('Error deleting record:', error);
+              if (type === 'health') {
+                setHealthRecords(prev => [...prev, record]);
+              } else {
+                setFeedingRecords(prev => [...prev, record]);
+              }
+              Alert.alert('Error', 'Failed to delete record: ' + error.message);
+            }
+          },
+        },
+      ]
+    );
+  }, [user]);
+
+  // Render health or feeding record
+  const renderRecord = useCallback(({ item, type }) => {
+    // Extract clean cowId for display
+    const displayCowId = item.cowId
+      ? typeof item.cowId === 'string' && item.cowId.includes(' ')
+        ? item.cowId.split(' ')[0]
+        : item.cowId.toString()
+      : item.cowName; // Fallback if cowId is undefined
+    return (
+      <View style={styles.card}>
+        <MaterialCommunityIcons
+          name={type === 'health' ? 'heart-pulse' : 'food'}
+          size={30}
+          color="#8B4513"
+        />
+        <Text style={styles.cardTitle}>Cow: {displayCowId} ({item.cowName})</Text>
+        <Text style={styles.cardText}>Date: {new Date(item.date.toDate()).toLocaleDateString()}</Text>
+        {type === 'health' ? (
+          <>
+            <Text style={styles.cardText}>Status: {item.status || 'N/A'}</Text>
+            <Text style={styles.cardText}>Notes: {item.notes || 'None'}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.cardText}>Feed: {item.feedType || 'N/A'}</Text>
+            <Text style={styles.cardText}>Quantity: {item.quantity || 'N/A'}</Text>
+          </>
+        )}
+        <View style={styles.cardActions}>
+          <TouchableOpacity
+            onPress={() => handleEditRecord(item, type)}
+            style={styles.actionButton}
+          >
+            <MaterialCommunityIcons name="pencil-outline" size={20} color="#0288D1" />
+          </TouchableOpacity>
+          <TouchableOpacity
+            onPress={() => handleDeleteRecord(item, type)}
+            style={styles.actionButton}
+          >
+            <MaterialCommunityIcons name="trash-can-outline" size={20} color="#D32F2F" />
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }, [handleEditRecord, handleDeleteRecord]);
 
   return (
     <SafeAreaView style={styles.container}>
       <View style={[styles.header, { paddingTop: insets.top }]}>
-        <TouchableOpacity 
-          onPress={() => navigation.goBack()} 
+        <TouchableOpacity
+          onPress={() => navigation.goBack()}
           style={[styles.backButton, { left: insets.left + 15 }]}
         >
           <MaterialCommunityIcons name="arrow-left" size={28} color="#FFF" />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Health & Feeding</Text>
       </View>
+      <View style={styles.tabContainer}>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'health' ? styles.activeTab : null]}
+          onPress={() => setActiveTab('health')}
+        >
+          <Text style={[styles.tabText, activeTab === 'health' ? styles.activeTabText : null]}>
+            Health Logs
+          </Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.tab, activeTab === 'feeding' ? styles.activeTab : null]}
+          onPress={() => setActiveTab('feeding')}
+        >
+          <Text style={[styles.tabText, activeTab === 'feeding' ? styles.activeTabText : null]}>
+            Feeding Logs
+          </Text>
+        </TouchableOpacity>
+      </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.sectionTitle}>Health Logs</Text>
-        <View style={styles.cardGrid}>
-          {healthRecords.map((record) => (
-            <View key={record.id} style={styles.card}>
-              <MaterialCommunityIcons name="heart-pulse" size={30} color="#8B4513" />
-              <Text style={styles.cardTitle}>Cow: {record.cowId}</Text>
-              <Text style={styles.cardText}>Date: {record.date}</Text>
-              <Text style={styles.cardText}>Status: {record.status}</Text>
-              <Text style={styles.cardText}>Notes: {record.notes}</Text>
+        {activeTab === 'health' ? (
+          <>
+            <Text style={styles.sectionTitle}>Health Logs</Text>
+            <View style={styles.cardGrid}>
+              {healthRecords.length > 0 ? (
+                healthRecords.map(record => (
+                  <View key={record.id}>
+                    {renderRecord({ item: record, type: 'health' })}
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.emptyText}>No health records found.</Text>
+              )}
             </View>
-          ))}
-        </View>
-        <Text style={styles.sectionTitle}>Feeding Logs</Text>
-        <View style={styles.cardGrid}>
-          {feedingRecords.map((record) => (
-            <View key={record.id} style={styles.card}>
-              <MaterialCommunityIcons name="food" size={30} color="#8B4513" />
-              <Text style={styles.cardTitle}>Cow: {record.cowId}</Text>
-              <Text style={styles.cardText}>Date: {record.date}</Text>
-              <Text style={styles.cardText}>Feed: {record.feedType}</Text>
-              <Text style={styles.cardText}>Quantity: {record.quantity}</Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.sectionTitle}>Feeding Logs</Text>
+            <View style={styles.cardGrid}>
+              {feedingRecords.length > 0 ? (
+                feedingRecords.map(record => (
+                  <View key={record.id}>
+                    {renderRecord({ item: record, type: 'feeding' })}
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.emptyText}>No feeding records found.</Text>
+              )}
             </View>
-          ))}
-        </View>
-        <TouchableOpacity 
-          style={styles.addButton}
-          onPress={() => navigation.navigate('AddHealthFeeding')}
+          </>
+        )}
+        <TouchableOpacity
+          style={[styles.addButton, { opacity: cows.length === 0 ? 0.5 : 1 }]}
+          onPress={() => {
+            if (cows.length === 0) {
+              Alert.alert('Error', 'No cows available. Please add a cow first.');
+              return;
+            }
+            setEditRecord(null);
+            setEditType(activeTab);
+            setModalVisible(true);
+          }}
+          disabled={cows.length === 0}
         >
           <MaterialCommunityIcons name="plus" size={24} color="#FFF" />
-          <Text style={styles.addButtonText}>Add New Record</Text>
+          <Text style={styles.addButtonText}>Add New {activeTab === 'health' ? 'Health' : 'Feeding'} Record</Text>
         </TouchableOpacity>
       </ScrollView>
+      <ModalForm
+        visible={modalVisible}
+        onClose={() => {
+          setModalVisible(false);
+          setEditRecord(null);
+          setEditType(null);
+        }}
+        onSave={handleSaveRecord}
+        record={editRecord}
+        fields={editType === 'health' ? healthFields.map(field => ({
+          ...field,
+          options: field.name === 'cowId' ? cows.map(cow => `${cow.cowId} (${cow.cowName})`) : field.options,
+        })) : feedingFields.map(field => ({
+          ...field,
+          options: field.name === 'cowId' ? cows.map(cow => `${cow.cowId} (${cow.cowName})`) : field.options,
+        }))}
+        title={editRecord ? `Edit ${editType === 'health' ? 'Health' : 'Feeding'} Record` : `Add New ${editType === 'health' ? 'Health' : 'Feeding'} Record`}
+      />
     </SafeAreaView>
   );
 }
@@ -83,6 +447,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#FFF',
   },
+  tabContainer: {
+    flexDirection: 'row',
+    backgroundColor: '#FFF8DC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#D2B48C',
+    paddingVertical: 10,
+  },
+  tab: {
+    flex: 1,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  activeTab: {
+    borderBottomWidth: 2,
+    borderBottomColor: '#4A2F0C',
+  },
+  tabText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#6B3A0A',
+  },
+  activeTabText: {
+    color: '#4A2F0C',
+    fontWeight: '700',
+  },
   content: {
     padding: 20,
   },
@@ -95,11 +484,11 @@ const styles = StyleSheet.create({
   cardGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
     marginBottom: 20,
+    gap: 15,
   },
   card: {
-    width: '48%',
+    width: '100%',
     backgroundColor: '#FFF8DC',
     borderRadius: 10,
     padding: 15,
@@ -129,6 +518,15 @@ const styles = StyleSheet.create({
     color: '#6B3A0A',
     marginTop: 5,
   },
+  cardActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    marginTop: 10,
+    gap: 10,
+  },
+  actionButton: {
+    padding: 5,
+  },
   addButton: {
     flexDirection: 'row',
     backgroundColor: '#6B3A0A',
@@ -144,5 +542,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginLeft: 10,
+  },
+  emptyText: {
+    fontSize: 16,
+    color: '#6B3A0A',
+    textAlign: 'center',
+    marginVertical: 20,
   },
 });
