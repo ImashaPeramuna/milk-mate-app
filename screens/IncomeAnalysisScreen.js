@@ -8,20 +8,32 @@ import { getFirestore, collection, query, where, onSnapshot, addDoc, doc, setDoc
 import ModalForm from '../components/ModalForm';
 import { Picker } from '@react-native-picker/picker';
 import { Timestamp } from 'firebase/firestore';
+import { useTranslation } from 'react-i18next';
 
 // Sale form fields
-const saleFields = [
-  { name: 'litersSold', placeholder: 'Liters Sold', keyboardType: 'numeric', type: 'number' },
-  { name: 'price', placeholder: 'Price per Liter (LKR)', keyboardType: 'numeric', type: 'number' },
+const saleFields = (t) => [
+  { name: 'litersSold', placeholder: t('incomeAnalysis:litersSoldPlaceholder'), keyboardType: 'numeric', type: 'number' },
+  { name: 'price', placeholder: t('incomeAnalysis:pricePlaceholder'), keyboardType: 'numeric', type: 'number' },
 ];
 
 // Months for dropdown
 const months = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'
+  t => t('incomeAnalysis:months.january'),
+  t => t('incomeAnalysis:months.february'),
+  t => t('incomeAnalysis:months.march'),
+  t => t('incomeAnalysis:months.april'),
+  t => t('incomeAnalysis:months.may'),
+  t => t('incomeAnalysis:months.june'),
+  t => t('incomeAnalysis:months.july'),
+  t => t('incomeAnalysis:months.august'),
+  t => t('incomeAnalysis:months.september'),
+  t => t('incomeAnalysis:months.october'),
+  t => t('incomeAnalysis:months.november'),
+  t => t('incomeAnalysis:months.december')
 ];
 
 export default function IncomeAnalysisScreen({ navigation }) {
+  const { t } = useTranslation(['incomeAnalysis', 'common', 'authUtils']);
   const [totalMilk, setTotalMilk] = useState(0);
   const [sales, setSales] = useState([]);
   const [modalVisible, setModalVisible] = useState(false);
@@ -40,13 +52,13 @@ export default function IncomeAnalysisScreen({ navigation }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (!currentUser) {
-        Alert.alert('Error', 'User not authenticated. Please log in.');
+        Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
         navigation.navigate('Login');
       }
       setUser(currentUser);
     });
     return () => unsubscribe();
-  }, [navigation]);
+  }, [navigation, t]);
 
   // Initialize and fetch total milk from milkStock
   useEffect(() => {
@@ -80,7 +92,7 @@ export default function IncomeAnalysisScreen({ navigation }) {
         }
       } catch (error) {
         console.error('Error initializing milk stock:', error);
-        Alert.alert('Error', 'Failed to initialize milk stock: ' + error.message);
+        Alert.alert(t('common:error'), t('incomeAnalysis:errorInitMilkStock', { message: error.message }));
       }
       setIsLoading(false);
     };
@@ -93,11 +105,11 @@ export default function IncomeAnalysisScreen({ navigation }) {
       }
     }, (error) => {
       console.error('Milk stock snapshot error:', error);
-      Alert.alert('Error', 'Failed to fetch milk stock: ' + error.message);
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorFetchMilkStock', { message: error.message }));
     });
 
     return () => unsubscribeMilkStock();
-  }, [user]);
+  }, [user, t]);
 
   // Fetch sales data and prepare for line graph
   useEffect(() => {
@@ -122,15 +134,15 @@ export default function IncomeAnalysisScreen({ navigation }) {
         setIncomeData(aggregatedData);
       } catch (error) {
         console.error('Error fetching sales:', error);
-        Alert.alert('Error', 'Failed to load sales data: ' + error.message);
+        Alert.alert(t('common:error'), t('incomeAnalysis:errorLoadSales', { message: error.message }));
       }
     }, (error) => {
       console.error('Sales snapshot error:', error);
-      Alert.alert('Error', 'Failed to fetch sales data: ' + error.message);
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorFetchSales', { message: error.message }));
     });
 
     return () => unsubscribeSales();
-  }, [user, selectedMonth, zoomLevel]);
+  }, [user, selectedMonth, zoomLevel, t]);
 
   // Aggregate data based on zoom level
   const aggregateData = (salesData, zoomLevel, startOfMonth, endOfMonth) => {
@@ -151,7 +163,7 @@ export default function IncomeAnalysisScreen({ navigation }) {
       });
     } else if (zoomLevel === 'weeks') {
       const weeks = Math.ceil(endOfMonth.getDate() / 7);
-      labels = Array.from({ length: weeks }, (_, i) => `Week ${i + 1}`);
+      labels = Array.from({ length: weeks }, (_, i) => t('incomeAnalysis:weekLabel', { number: i + 1 }));
       salesData.forEach(sale => {
         const date = new Date(sale.date.toDate());
         const week = Math.floor((date.getDate() - 1) / 7) + 1;
@@ -161,9 +173,9 @@ export default function IncomeAnalysisScreen({ navigation }) {
         dataPoints.push({ value: incomeMap[index + 1] || 0, label });
       });
     } else if (zoomLevel === 'months') {
-      labels = [months[selectedMonth]];
+      labels = [months[selectedMonth](t)];
       const totalIncome = salesData.reduce((sum, sale) => sum + sale.totalIncome, 0);
-      dataPoints.push({ value: totalIncome, label: months[selectedMonth] });
+      dataPoints.push({ value: totalIncome, label: months[selectedMonth](t) });
     } else if (zoomLevel === 'years') {
       labels = ['2025'];
       const totalIncome = salesData.reduce((sum, sale) => sum + sale.totalIncome, 0);
@@ -191,12 +203,12 @@ export default function IncomeAnalysisScreen({ navigation }) {
   // Recalculate milk stock and delete all sales
   const recalculateMilkStock = useCallback(() => {
     Alert.alert(
-      'Recalculate Milk Stock',
-      'This will delete all sales history and recalculate total milk based on milk records. Proceed?',
+      t('incomeAnalysis:recalculateMilkStock'),
+      t('incomeAnalysis:confirmRecalculateMilkStock'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common:cancel'), style: 'cancel' },
         {
-          text: 'Confirm',
+          text: t('common:confirm'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -219,11 +231,11 @@ export default function IncomeAnalysisScreen({ navigation }) {
               setTotalMilk(totalMilkProduced);
 
               Alert.alert(
-                'Success',
-                'Milk stock recalculated and sales history deleted.',
+                t('common:success'),
+                t('incomeAnalysis:successRecalculateMilkStock'),
                 [
                   {
-                    text: 'Undo',
+                    text: t('notification:undo'),
                     onPress: async () => {
                       try {
                         const batch = writeBatch(db);
@@ -239,30 +251,30 @@ export default function IncomeAnalysisScreen({ navigation }) {
                         await setDoc(milkStockRef, { totalMilk: currentTotalMilk - totalMilkSold }, { merge: true });
                         setTotalMilk(currentTotalMilk - totalMilkSold);
 
-                        Alert.alert('Success', 'Sales history restored.');
+                        Alert.alert(t('common:success'), t('incomeAnalysis:successRestoreSales'));
                       } catch (error) {
                         console.error('Error restoring sales:', error);
-                        Alert.alert('Error', 'Failed to restore sales: ' + error.message);
+                        Alert.alert(t('common:error'), t('incomeAnalysis:errorRestoreSales', { message: error.message }));
                       }
                     },
                   },
-                  { text: 'OK' },
+                  { text: t('common:ok') },
                 ]
               );
             } catch (error) {
               console.error('Error recalculating milk stock:', error);
-              Alert.alert('Error', 'Failed to recalculate milk stock: ' + error.message);
+              Alert.alert(t('common:error'), t('incomeAnalysis:errorRecalculateMilkStock', { message: error.message }));
             }
           },
         },
       ]
     );
-  }, [user, db]);
+  }, [user, db, t]);
 
   // Handle sell milk submission
   const handleSellMilk = useCallback(async (saleData) => {
     if (!user) {
-      Alert.alert('Error', 'User not authenticated.');
+      Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
       return;
     }
 
@@ -270,15 +282,15 @@ export default function IncomeAnalysisScreen({ navigation }) {
     const price = parseFloat(saleData.price);
 
     if (isNaN(litersSold) || litersSold <= 0) {
-      Alert.alert('Error', 'Liters Sold must be a valid positive number.');
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorInvalidLitersSold'));
       return;
     }
     if (isNaN(price) || price <= 0) {
-      Alert.alert('Error', 'Price must be a valid positive number.');
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorInvalidPrice'));
       return;
     }
     if (litersSold > totalMilk) {
-      Alert.alert('Error', 'Cannot sell more milk than available.');
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorInsufficientMilk'));
       return;
     }
 
@@ -319,7 +331,7 @@ export default function IncomeAnalysisScreen({ navigation }) {
       }
 
       setEditSale(null);
-      Alert.alert('Success', editSale ? 'Sale updated successfully!' : 'Milk sale recorded successfully!');
+      Alert.alert(t('common:success'), editSale ? t('incomeAnalysis:successUpdateSale') : t('incomeAnalysis:successAddSale'));
       setModalVisible(false);
     } catch (error) {
       console.error('Error saving sale:', error);
@@ -329,9 +341,9 @@ export default function IncomeAnalysisScreen({ navigation }) {
         }
         return prev.filter(sale => sale.id !== optimisticSale.id);
       });
-      Alert.alert('Error', 'Failed to record sale: ' + error.message);
+      Alert.alert(t('common:error'), t('incomeAnalysis:errorSaveSale', { message: error.message }));
     }
-  }, [user, totalMilk, editSale]);
+  }, [user, totalMilk, editSale, t]);
 
   // Edit sale record
   const editSaleRecord = useCallback((sale) => {
@@ -342,12 +354,12 @@ export default function IncomeAnalysisScreen({ navigation }) {
   // Delete sale record with undo option
   const deleteSaleRecord = useCallback((sale) => {
     Alert.alert(
-      'Delete Sale',
-      'Are you sure you want to delete this sale record?',
+      t('incomeAnalysis:deleteSale'),
+      t('incomeAnalysis:confirmDeleteSale'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common:cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common:delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -365,11 +377,11 @@ export default function IncomeAnalysisScreen({ navigation }) {
               setTotalMilk(newTotalMilk);
 
               Alert.alert(
-                'Success',
-                'Sale deleted successfully!',
+                t('common:success'),
+                t('incomeAnalysis:successDeleteSale'),
                 [
                   {
-                    text: 'Undo',
+                    text: t('notification:undo'),
                     onPress: async () => {
                       try {
                         await addDoc(collection(db, 'sales'), {
@@ -384,36 +396,36 @@ export default function IncomeAnalysisScreen({ navigation }) {
                         setTotalMilk(newTotalMilk);
 
                         setLastDeletedSale(null);
-                        Alert.alert('Success', 'Sale restored successfully!');
+                        Alert.alert(t('common:success'), t('incomeAnalysis:successRestoreSale'));
                       } catch (error) {
                         console.error('Error restoring sale:', error);
                         setSales(prev => [...prev, lastDeletedSale]);
-                        Alert.alert('Error', 'Failed to restore sale: ' + error.message);
+                        Alert.alert(t('common:error'), t('incomeAnalysis:errorRestoreSale', { message: error.message }));
                       }
                     },
                   },
-                  { text: 'OK' },
+                  { text: t('common:ok') },
                 ]
               );
             } catch (error) {
               console.error('Error deleting sale:', error);
               setSales(prev => [...prev, sale]);
-              Alert.alert('Error', 'Failed to delete sale: ' + error.message);
+              Alert.alert(t('common:error'), t('incomeAnalysis:errorDeleteSale', { message: error.message }));
             }
           },
         },
       ]
     );
-  }, [user]);
+  }, [user, t]);
 
   // Render sale record
   const renderSale = useCallback(({ item }) => (
     <View style={styles.saleCard}>
       <View style={styles.saleContent}>
-        <Text style={styles.saleText}>Date: {new Date(item.date.toDate()).toLocaleDateString()}</Text>
-        <Text style={styles.saleText}>Liters Sold: {item.litersSold}</Text>
-        <Text style={styles.saleText}>Price: {item.price} LKR/Liter</Text>
-        <Text style={styles.saleText}>Total: {item.totalIncome} LKR</Text>
+        <Text style={styles.saleText}>{t('incomeAnalysis:dateLabel')}: {new Date(item.date.toDate()).toLocaleDateString()}</Text>
+        <Text style={styles.saleText}>{t('incomeAnalysis:litersSoldLabel')}: {item.litersSold}</Text>
+        <Text style={styles.saleText}>{t('incomeAnalysis:priceLabel')}: {item.price} {t('incomeAnalysis:currency')}</Text>
+        <Text style={styles.saleText}>{t('incomeAnalysis:totalLabel')}: {item.totalIncome} {t('incomeAnalysis:currency')}</Text>
       </View>
       <View style={styles.saleActions}>
         <TouchableOpacity onPress={() => editSaleRecord(item)} style={styles.actionButton}>
@@ -424,15 +436,15 @@ export default function IncomeAnalysisScreen({ navigation }) {
         </TouchableOpacity>
       </View>
     </View>
-  ), [editSaleRecord, deleteSaleRecord]);
+  ), [editSaleRecord, deleteSaleRecord, t]);
 
   // Handle data point click
   const handleDataPointClick = (item) => {
     const { value, label } = item;
     Alert.alert(
-      'Income Details',
-      `Period: ${label}\nIncome: ${value.toFixed(2)} LKR`,
-      [{ text: 'OK' }]
+      t('incomeAnalysis:incomeDetails'),
+      t('incomeAnalysis:incomeDetailsMessage', { period: label, income: value.toFixed(2) }),
+      [{ text: t('common:ok') }]
     );
   };
 
@@ -441,11 +453,11 @@ export default function IncomeAnalysisScreen({ navigation }) {
     <View>
       <View style={styles.milkStockBox}>
         <Text style={styles.milkStockText}>
-          Total Milk Remaining: {isLoading ? 'Loading...' : `${totalMilk.toFixed(2)} L`}
+          {t('incomeAnalysis:totalMilkRemaining')}: {isLoading ? t('common:loading') : `${totalMilk.toFixed(2)} ${t('incomeAnalysis:liters')}`}
         </Text>
         <TouchableOpacity style={styles.recalculateButton} onPress={recalculateMilkStock}>
           <MaterialCommunityIcons name="refresh" size={20} color="#fff" />
-          <Text style={styles.recalculateButtonText}>Recalculate Milk Stock</Text>
+          <Text style={styles.recalculateButtonText}>{t('incomeAnalysis:recalculateMilkStock')}</Text>
         </TouchableOpacity>
       </View>
       <View style={styles.content}>
@@ -456,7 +468,7 @@ export default function IncomeAnalysisScreen({ navigation }) {
             style={styles.picker}
           >
             {months.map((month, index) => (
-              <Picker.Item key={index} label={month} value={index} />
+              <Picker.Item key={index} label={month(t)} value={index} />
             ))}
           </Picker>
         </View>
@@ -472,13 +484,13 @@ export default function IncomeAnalysisScreen({ navigation }) {
             </Text>
           </TouchableOpacity>
         </View>
-        <Text style={styles.chartTitle}>Income for {months[selectedMonth]} 2025 (LKR)</Text>
+        <Text style={styles.chartTitle}>{t('incomeAnalysis:chartTitle', { month: months[selectedMonth](t) })}</Text>
         <ScrollView horizontal>
           <LineChart
-            data={sales.length > 0 ? incomeData : [{ value: 0, label: 'No Data' }]}
+            data={sales.length > 0 ? incomeData : [{ value: 0, label: t('incomeAnalysis:noData') }]}
             width={Math.max(Dimensions.get('window').width, incomeData.length * 50)}
             height={250}
-            yAxisLabel="LKR "
+            yAxisLabel={`${t('incomeAnalysis:currency')} `}
             yAxisSuffix=""
             dataPointsRadius={6}
             dataPointsColor="#4CAF50"
@@ -503,15 +515,15 @@ export default function IncomeAnalysisScreen({ navigation }) {
         </ScrollView>
         <View style={styles.summary}>
           <Text style={styles.summaryText}>
-            Total Income ({months[selectedMonth]}): {sales.reduce((sum, sale) => sum + sale.totalIncome, 0)} LKR
+            {t('incomeAnalysis:totalIncome', { month: months[selectedMonth](t), amount: sales.reduce((sum, sale) => sum + sale.totalIncome, 0) })}
           </Text>
           <Text style={styles.summaryText}>
-            Average Income: {(sales.reduce((sum, sale) => sum + sale.totalIncome, 0) / (incomeData.length || 1)).toFixed(2)} LKR
+            {t('incomeAnalysis:averageIncome', { amount: (sales.reduce((sum, sale) => sum + sale.totalIncome, 0) / (incomeData.length || 1)).toFixed(2) })}
           </Text>
         </View>
-        <Text style={styles.salesHistoryTitle}>Sales History</Text>
+        <Text style={styles.salesHistoryTitle}>{t('incomeAnalysis:salesHistoryTitle')}</Text>
         {isLoading && (
-          <Text style={styles.loadingText}>Loading sales...</Text>
+          <Text style={styles.loadingText}>{t('common:loading')}</Text>
         )}
       </View>
     </View>
@@ -524,19 +536,19 @@ export default function IncomeAnalysisScreen({ navigation }) {
         style={styles.downloadButton}
         onPress={() => {
           const latex = generatePDFReport();
-          Alert.alert('PDF Download', 'PDF generation triggered. Check implementation for download.');
+          Alert.alert(t('incomeAnalysis:pdfDownload'), t('incomeAnalysis:pdfDownloadMessage'));
           console.log('LaTeX Content:', latex);
         }}
       >
         <MaterialCommunityIcons name="download" size={20} color="#fff" />
-        <Text style={styles.downloadButtonText}>Download Report</Text>
+        <Text style={styles.downloadButtonText}>{t('incomeAnalysis:downloadReport')}</Text>
       </TouchableOpacity>
     </View>
   );
 
   // Generate PDF report
   const generatePDFReport = () => {
-    const monthName = months[selectedMonth];
+    const monthName = months[selectedMonth](t);
     const totalIncome = sales.reduce((sum, sale) => sum + sale.totalIncome, 0);
 
     const latexContent = `
@@ -550,12 +562,12 @@ export default function IncomeAnalysisScreen({ navigation }) {
 
 \\begin{document}
 
-\\section*{Income Report for ${monthName} 2025}
+\\section*{${t('incomeAnalysis:reportTitle', { month: monthName })}}
 
-\\subsection*{Sales History}
+\\subsection*{${t('incomeAnalysis:salesHistoryTitle')}}
 \\begin{tabular}{l c c c}
 \\toprule
-Date & Liters Sold & Price (LKR/Liter) & Total Income (LKR) \\\\
+${t('incomeAnalysis:dateLabel')} & ${t('incomeAnalysis:litersSoldLabel')} & ${t('incomeAnalysis:priceLabel')} (${t('incomeAnalysis:currency')}/Liter) & ${t('incomeAnalysis:totalLabel')} (${t('incomeAnalysis:currency')}) \\\\
 \\midrule
 ${sales.map(sale => {
   const date = new Date(sale.date.toDate()).toLocaleDateString();
@@ -564,10 +576,10 @@ ${sales.map(sale => {
 \\bottomrule
 \\end{tabular}
 
-\\subsection*{Summary}
+\\subsection*{${t('incomeAnalysis:summaryTitle')}}
 \\begin{itemize}
-  \\item Total Income: ${totalIncome} LKR
-  \\item Number of Sales: ${sales.length}
+  \\item ${t('incomeAnalysis:totalIncome', { month: '', amount: totalIncome })}
+  \\item ${t('incomeAnalysis:saleCount', { count: sales.length })}
 \\end{itemize}
 
 \\end{document}
@@ -581,7 +593,7 @@ ${sales.map(sale => {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={30} color="#4CAF50" />
         </TouchableOpacity>
-        <Text style={styles.title}>Income Analysis</Text>
+        <Text style={styles.title}>{t('incomeAnalysis:title')}</Text>
         <TouchableOpacity onPress={() => setModalVisible(true)}>
           <MaterialCommunityIcons name="cart" size={30} color="#4CAF50" />
         </TouchableOpacity>
@@ -592,7 +604,7 @@ ${sales.map(sale => {
         keyExtractor={(item) => item.id}
         ListHeaderComponent={renderHeader}
         ListFooterComponent={renderFooter}
-        ListEmptyComponent={isLoading ? null : <Text style={styles.emptyText}>No sales recorded for this month.</Text>}
+        ListEmptyComponent={isLoading ? null : <Text style={styles.emptyText}>{t('incomeAnalysis:noSalesFound')}</Text>}
         contentContainerStyle={styles.list}
         initialNumToRender={10}
         maxToRenderPerBatch={10}
@@ -605,8 +617,8 @@ ${sales.map(sale => {
         }}
         onSave={handleSellMilk}
         record={editSale}
-        fields={saleFields}
-        title={editSale ? 'Edit Milk Sale' : 'Record Milk Sale'}
+        fields={saleFields(t)}
+        title={editSale ? t('incomeAnalysis:editSale') : t('incomeAnalysis:recordSale')}
       />
     </SafeAreaView>
   );
@@ -628,6 +640,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     color: '#4CAF50',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   list: {
     paddingBottom: 20,
@@ -645,6 +658,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#0288D1',
     marginBottom: 10,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   recalculateButton: {
     flexDirection: 'row',
@@ -658,6 +672,7 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     marginLeft: 6,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   content: {
     padding: 20,
@@ -694,6 +709,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#0288D1',
     marginBottom: 10,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   summary: {
     marginTop: 20,
@@ -703,6 +719,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#333',
     marginVertical: 5,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   salesHistoryTitle: {
     fontSize: 18,
@@ -710,6 +727,7 @@ const styles = StyleSheet.create({
     color: '#0288D1',
     marginTop: 20,
     marginBottom: 10,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   saleCard: {
     flexDirection: 'row',
@@ -727,6 +745,7 @@ const styles = StyleSheet.create({
   saleText: {
     fontSize: 14,
     color: '#333',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   saleActions: {
     flexDirection: 'row',
@@ -763,5 +782,6 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 16,
     marginLeft: 6,
+    textAlign: 'auto', // Support RTL for Tamil
   },
 });

@@ -1,4 +1,3 @@
-// screens/SettingsScreen.js
 import { StyleSheet, View, Text, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -7,10 +6,13 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { useTranslation } from 'react-i18next';
 import i18n, { initI18n } from '../i18n'; // Adjust path
+import { getFirestore, collection, addDoc, getDocs, query, where, Timestamp } from 'firebase/firestore';
+import { db } from '../firebaseConfig';
 
 export default function SettingsScreen({ navigation }) {
   const [language, setLanguage] = useState(i18n.language || 'en');
   const [isOnline, setIsOnline] = useState(true);
+  const [pendingSync, setPendingSync] = useState(false);
   const { t } = useTranslation('settings');
 
   useEffect(() => {
@@ -21,10 +23,25 @@ export default function SettingsScreen({ navigation }) {
     // Monitor network status
     const unsubscribe = NetInfo.addEventListener(state => {
       setIsOnline(state.isConnected);
+      if (state.isConnected) {
+        syncPendingData(); // Attempt to sync pending data when online
+      }
     });
+
+    // Check for pending offline data
+    checkPendingSync();
 
     return () => unsubscribe();
   }, []);
+
+  const checkPendingSync = async () => {
+    try {
+      const pendingData = await AsyncStorage.getItem('pendingSyncData');
+      setPendingSync(!!pendingData);
+    } catch (error) {
+      console.error('Error checking pending sync data:', error);
+    }
+  };
 
   const changeLanguage = async (lang) => {
     try {
@@ -41,18 +58,62 @@ export default function SettingsScreen({ navigation }) {
     }
   };
 
-  const syncData = async () => {
-    if (!isOnline) {
-      Alert.alert(t('noConnection'), t('noConnectionMessage'));
-      return;
-    }
-
+  const syncPendingData = async () => {
     try {
-      // Placeholder for Firestore sync (handled automatically by offline persistence)
+      const pendingData = await AsyncStorage.getItem('pendingSyncData');
+      if (!pendingData) return;
+
+      const data = JSON.parse(pendingData);
+      for (const item of data) {
+        await addDoc(collection(db, item.collection), item.data);
+      }
+
+      // Clear pending data after successful sync
+      await AsyncStorage.removeItem('pendingSyncData');
+      setPendingSync(false);
       Alert.alert(t('syncSuccess'), t('syncSuccessMessage'));
     } catch (error) {
-      console.error('Error syncing data:', error);
+      console.error('Error syncing pending data:', error);
       Alert.alert('Error', t('errorSyncData', { 0: error.message }));
+    }
+  };
+
+  const syncData = async () => {
+    if (isOnline) {
+      // Online: Trigger live sync
+      try {
+        await syncPendingData();
+        Alert.alert(t('syncSuccess'), t('syncSuccessMessage'));
+      } catch (error) {
+        console.error('Error syncing data online:', error);
+        Alert.alert('Error', t('errorSyncData', { 0: error.message }));
+      }
+    } else {
+      // Offline: Store data in AsyncStorage for later sync
+      try {
+        const pendingData = await AsyncStorage.getItem('pendingSyncData');
+        let data = pendingData ? JSON.parse(pendingData) : [];
+
+        // Example: Store a notification or other data as pending
+        const offlineData = {
+          collection: 'notifications',
+          data: {
+            title: 'Offline Sync Request',
+            message: 'Data sync requested while offline.',
+            date: Timestamp.fromDate(new Date()),
+            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }),
+            userId: 'offline-user', // Replace with actual user ID if available
+          },
+        };
+
+        data.push(offlineData);
+        await AsyncStorage.setItem('pendingSyncData', JSON.stringify(data));
+        setPendingSync(true);
+        Alert.alert(t('offlineSync'), t('offlineSyncMessage'));
+      } catch (error) {
+        console.error('Error storing offline sync data:', error);
+        Alert.alert('Error', t('errorSyncData', { 0: error.message }));
+      }
     }
   };
 
@@ -89,8 +150,13 @@ export default function SettingsScreen({ navigation }) {
         <Text style={styles.sectionTitle}>{t('syncData')}</Text>
         <TouchableOpacity style={styles.syncButton} onPress={syncData}>
           <MaterialCommunityIcons name="sync-outline" size={24} color="#FFFFFF" />
-          <Text style={styles.syncButtonText}>{t('syncData')}</Text>
+          <Text style={styles.syncButtonText}>
+            {pendingSync ? t('pendingSync') : t('syncData')}
+          </Text>
         </TouchableOpacity>
+        {pendingSync && (
+          <Text style={styles.pendingText}>{t('pendingSyncMessage')}</Text>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -153,5 +219,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
     marginLeft: 10,
+  },
+  pendingText: {
+    fontSize: 14,
+    color: '#FF9800',
+    marginTop: 10,
   },
 });

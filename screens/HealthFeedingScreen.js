@@ -6,21 +6,54 @@ import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, collection, query, where, onSnapshot, addDoc, doc, deleteDoc, updateDoc } from 'firebase/firestore';
 import { Timestamp } from 'firebase/firestore';
 import ModalForm from '../components/ModalForm';
+import { useTranslation } from 'react-i18next';
 
 // Form fields for health and feeding records
-const healthFields = [
-  { name: 'cowId', placeholder: 'Select Cow', type: 'select', options: [], required: true },
-  { name: 'status', placeholder: 'Health Status (e.g., Healthy, Sick)', type: 'text', required: true },
-  { name: 'notes', placeholder: 'Notes (optional)', type: 'text' },
+const healthFields = (t, cows) => [
+  { 
+    name: 'cowId', 
+    placeholder: t('healthFeeding:cowIdPlaceholder'), 
+    type: 'select', 
+    options: cows.map(cow => `${cow.cowId} (${cow.cowName})`), 
+    required: true 
+  },
+  { 
+    name: 'status', 
+    placeholder: t('healthFeeding:healthStatusPlaceholder'), 
+    type: 'text', 
+    required: true 
+  },
+  { 
+    name: 'notes', 
+    placeholder: t('healthFeeding:notesPlaceholder'), 
+    type: 'text' 
+  },
 ];
 
-const feedingFields = [
-  { name: 'cowId', placeholder: 'Select Cow', type: 'select', options: [], required: true },
-  { name: 'feedType', placeholder: 'Feed Type (e.g., Hay, Grain)', type: 'text', required: true },
-  { name: 'quantity', placeholder: 'Quantity (e.g., 10kg)', type: 'text', required: true },
+const feedingFields = (t, cows) => [
+  { 
+    name: 'cowId', 
+    placeholder: t('healthFeeding:cowIdPlaceholder'), 
+    type: 'select', 
+    options: cows.map(cow => `${cow.cowId} (${cow.cowName})`), 
+    required: true 
+  },
+  { 
+    name: 'feedType', 
+    placeholder: t('healthFeeding:feedTypePlaceholder'), 
+    type: 'text', 
+    required: true 
+  },
+  { 
+    name: 'quantity', 
+    placeholder: t('healthFeeding:quantityPlaceholder'), 
+    type: 'text', 
+    required: true 
+  },
 ];
 
 export default function HealthFeedingScreen({ navigation }) {
+  const { t } = useTranslation(['healthFeeding', 'common', 'authUtils']);
   const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState('health'); // 'health' or 'feeding'
   const [healthRecords, setHealthRecords] = useState([]);
@@ -39,13 +72,13 @@ export default function HealthFeedingScreen({ navigation }) {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (!currentUser) {
-        Alert.alert('Error', 'User not authenticated. Please log in.');
+        Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
         navigation.navigate('Login');
       }
       setUser(currentUser);
     });
     return () => unsubscribe();
-  }, [navigation]);
+  }, [navigation, t]);
 
   // Fetch cows for dropdown
   useEffect(() => {
@@ -56,20 +89,20 @@ export default function HealthFeedingScreen({ navigation }) {
       const cowData = snapshot.docs.map(doc => ({
         id: doc.id,
         cowId: doc.data().cowId.toString(), // Ensure cowId is a string
-        cowName: doc.data().name || `Cow ${doc.data().cowId}`,
+        cowName: doc.data().name || t('healthFeeding:defaultCowName', { cowId: doc.data().cowId }),
       }));
       setCows(cowData);
       console.log('Fetched cows:', cowData); // Debug log
       if (cowData.length === 0) {
-        Alert.alert('Warning', 'No cows found. Please add a cow to record health or feeding data.');
+        Alert.alert(t('common:error'), t('healthFeeding:noCowsWarning'));
       }
     }, (error) => {
       console.error('Error fetching cows:', error);
-      Alert.alert('Error', 'Failed to fetch cow data: ' + error.message);
+      Alert.alert(t('common:error'), t('healthFeeding:errorFetchCows', { message: error.message }));
     });
 
     return () => unsubscribeCows();
-  }, [user]);
+  }, [user, t]);
 
   // Fetch health records
   useEffect(() => {
@@ -82,11 +115,11 @@ export default function HealthFeedingScreen({ navigation }) {
       console.log('Fetched health records:', healthData); // Debug log
     }, (error) => {
       console.error('Error fetching health records:', error);
-      Alert.alert('Error', 'Failed to fetch health records: ' + error.message);
+      Alert.alert(t('common:error'), t('healthFeeding:errorFetchHealthRecords', { message: error.message }));
     });
 
     return () => unsubscribeHealth;
-  }, [user]);
+  }, [user, t]);
 
   // Fetch feeding records
   useEffect(() => {
@@ -99,24 +132,26 @@ export default function HealthFeedingScreen({ navigation }) {
       console.log('Fetched feeding records:', feedingData); // Debug log
     }, (error) => {
       console.error('Error fetching feeding records:', error);
-      Alert.alert('Error', 'Failed to fetch feeding records: ' + error.message);
+      Alert.alert(t('common:error'), t('healthFeeding:errorFetchFeedingRecords', { message: error.message }));
     });
 
     return () => unsubscribeFeeding;
-  }, [user]);
+  }, [user, t]);
 
   // Handle adding or updating records
   const handleSaveRecord = useCallback(async (data) => {
     if (!user) {
-      Alert.alert('Error', 'User not authenticated.');
+      Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
       return;
     }
 
     // Validate required fields
-    const requiredFields = editType === 'health' ? ['cowId', 'status'] : ['cowId', 'feedType', 'quantity'];
+    const requiredFields = editType === 'health' 
+      ? ['cowId', 'status'] 
+      : ['cowId', 'feedType', 'quantity'];
     for (const field of requiredFields) {
       if (!data[field] || (typeof data[field] === 'string' && data[field].trim() === '')) {
-        Alert.alert('Error', `Please fill in the ${field === 'cowId' ? 'Cow' : field} field.`);
+        Alert.alert(t('common:error'), t('healthFeeding:errorMissingField', { field: field === 'cowId' ? t('healthFeeding:cowLabel') : field }));
         return;
       }
     }
@@ -125,7 +160,7 @@ export default function HealthFeedingScreen({ navigation }) {
     const selectedCowId = data.cowId.split(' ')[0];
     const selectedCow = cows.find(cow => cow.cowId === selectedCowId);
     if (!selectedCow) {
-      Alert.alert('Error', 'Please select a valid cow.');
+      Alert.alert(t('common:error'), t('healthFeeding:errorInvalidCow'));
       return;
     }
 
@@ -169,7 +204,7 @@ export default function HealthFeedingScreen({ navigation }) {
       setModalVisible(false);
       setEditRecord(null);
       setEditType(null);
-      Alert.alert('Success', editRecord ? 'Record updated successfully!' : 'Record added successfully!');
+      Alert.alert(t('common:success'), editRecord ? t('healthFeeding:successUpdateRecord') : t('healthFeeding:successAddRecord'));
     } catch (error) {
       console.error('Error saving record:', error);
       if (editType === 'health') {
@@ -187,9 +222,9 @@ export default function HealthFeedingScreen({ navigation }) {
           return prev.filter(r => r.id !== optimisticRecord.id);
         });
       }
-      Alert.alert('Error', 'Failed to save record: ' + error.message);
+      Alert.alert(t('common:error'), t('healthFeeding:errorSaveRecord', { message: error.message }));
     }
-  }, [user, cows, editRecord, editType]);
+  }, [user, cows, editRecord, editType, t]);
 
   // Handle editing a record
   const handleEditRecord = useCallback((record, type) => {
@@ -217,12 +252,12 @@ export default function HealthFeedingScreen({ navigation }) {
         : record.cowId.toString()
       : record.cowName;
     Alert.alert(
-      'Delete Record',
-      `Are you sure you want to delete this ${type} record for ${displayCowId}?`,
+      t('healthFeeding:deleteRecord'),
+      t('healthFeeding:confirmDeleteRecord', { type: type === 'health' ? t('healthFeeding:healthLabel') : t('healthFeeding:feedingLabel'), cowId: displayCowId }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common:cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common:delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -238,11 +273,11 @@ export default function HealthFeedingScreen({ navigation }) {
               await deleteDoc(recordRef);
 
               Alert.alert(
-                'Success',
-                'Record deleted successfully!',
+                t('common:success'),
+                t('healthFeeding:successDeleteRecord'),
                 [
                   {
-                    text: 'Undo',
+                    text: t('notification:undo'),
                     onPress: async () => {
                       try {
                         await addDoc(collection(db, collectionName), {
@@ -250,7 +285,7 @@ export default function HealthFeedingScreen({ navigation }) {
                           userId: user.uid,
                         });
                         setLastDeletedRecord(null);
-                        Alert.alert('Success', 'Record restored successfully!');
+                        Alert.alert(t('common:success'), t('healthFeeding:successRestoreRecord'));
                       } catch (error) {
                         console.error('Error restoring record:', error);
                         if (lastDeletedRecord.type === 'health') {
@@ -258,11 +293,11 @@ export default function HealthFeedingScreen({ navigation }) {
                         } else {
                           setFeedingRecords(prev => [...prev, lastDeletedRecord.record]);
                         }
-                        Alert.alert('Error', 'Failed to restore record: ' + error.message);
+                        Alert.alert(t('common:error'), t('healthFeeding:errorRestoreRecord', { message: error.message }));
                       }
                     },
                   },
-                  { text: 'OK' },
+                  { text: t('common:ok') },
                 ]
               );
             } catch (error) {
@@ -272,13 +307,13 @@ export default function HealthFeedingScreen({ navigation }) {
               } else {
                 setFeedingRecords(prev => [...prev, record]);
               }
-              Alert.alert('Error', 'Failed to delete record: ' + error.message);
+              Alert.alert(t('common:error'), t('healthFeeding:errorDeleteRecord', { message: error.message }));
             }
           },
         },
       ]
     );
-  }, [user]);
+  }, [user, t]);
 
   // Render health or feeding record
   const renderRecord = useCallback(({ item, type }) => {
@@ -295,17 +330,29 @@ export default function HealthFeedingScreen({ navigation }) {
           size={30}
           color="#8B4513"
         />
-        <Text style={styles.cardTitle}>Cow: {displayCowId} ({item.cowName})</Text>
-        <Text style={styles.cardText}>Date: {new Date(item.date.toDate()).toLocaleDateString()}</Text>
+        <Text style={styles.cardTitle}>
+          {t('healthFeeding:cowLabel')}: {displayCowId} ({item.cowName})
+        </Text>
+        <Text style={styles.cardText}>
+          {t('healthFeeding:dateLabel')}: {new Date(item.date.toDate()).toLocaleDateString()}
+        </Text>
         {type === 'health' ? (
           <>
-            <Text style={styles.cardText}>Status: {item.status || 'N/A'}</Text>
-            <Text style={styles.cardText}>Notes: {item.notes || 'None'}</Text>
+            <Text style={styles.cardText}>
+              {t('healthFeeding:statusLabel')}: {item.status || t('healthFeeding:noData')}
+            </Text>
+            <Text style={styles.cardText}>
+              {t('healthFeeding:notesLabel')}: {item.notes || t('healthFeeding:noNotes')}
+            </Text>
           </>
         ) : (
           <>
-            <Text style={styles.cardText}>Feed: {item.feedType || 'N/A'}</Text>
-            <Text style={styles.cardText}>Quantity: {item.quantity || 'N/A'}</Text>
+            <Text style={styles.cardText}>
+              {t('healthFeeding:feedTypeLabel')}: {item.feedType || t('healthFeeding:noData')}
+            </Text>
+            <Text style={styles.cardText}>
+              {t('healthFeeding:quantityLabel')}: {item.quantity || t('healthFeeding:noData')}
+            </Text>
           </>
         )}
         <View style={styles.cardActions}>
@@ -324,7 +371,7 @@ export default function HealthFeedingScreen({ navigation }) {
         </View>
       </View>
     );
-  }, [handleEditRecord, handleDeleteRecord]);
+  }, [handleEditRecord, handleDeleteRecord, t]);
 
   return (
     <SafeAreaView style={styles.container}>
@@ -335,7 +382,7 @@ export default function HealthFeedingScreen({ navigation }) {
         >
           <MaterialCommunityIcons name="arrow-left" size={28} color="#FFF" />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>Health & Feeding</Text>
+        <Text style={styles.headerTitle}>{t('healthFeeding:title')}</Text>
       </View>
       <View style={styles.tabContainer}>
         <TouchableOpacity
@@ -343,7 +390,7 @@ export default function HealthFeedingScreen({ navigation }) {
           onPress={() => setActiveTab('health')}
         >
           <Text style={[styles.tabText, activeTab === 'health' ? styles.activeTabText : null]}>
-            Health Logs
+            {t('healthFeeding:healthTab')}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
@@ -351,14 +398,14 @@ export default function HealthFeedingScreen({ navigation }) {
           onPress={() => setActiveTab('feeding')}
         >
           <Text style={[styles.tabText, activeTab === 'feeding' ? styles.activeTabText : null]}>
-            Feeding Logs
+            {t('healthFeeding:feedingTab')}
           </Text>
         </TouchableOpacity>
       </View>
       <ScrollView contentContainerStyle={styles.content}>
         {activeTab === 'health' ? (
           <>
-            <Text style={styles.sectionTitle}>Health Logs</Text>
+            <Text style={styles.sectionTitle}>{t('healthFeeding:healthTab')}</Text>
             <View style={styles.cardGrid}>
               {healthRecords.length > 0 ? (
                 healthRecords.map(record => (
@@ -367,13 +414,13 @@ export default function HealthFeedingScreen({ navigation }) {
                   </View>
                 ))
               ) : (
-                <Text style={styles.emptyText}>No health records found.</Text>
+                <Text style={styles.emptyText}>{t('healthFeeding:noHealthRecords')}</Text>
               )}
             </View>
           </>
         ) : (
           <>
-            <Text style={styles.sectionTitle}>Feeding Logs</Text>
+            <Text style={styles.sectionTitle}>{t('healthFeeding:feedingTab')}</Text>
             <View style={styles.cardGrid}>
               {feedingRecords.length > 0 ? (
                 feedingRecords.map(record => (
@@ -382,7 +429,7 @@ export default function HealthFeedingScreen({ navigation }) {
                   </View>
                 ))
               ) : (
-                <Text style={styles.emptyText}>No feeding records found.</Text>
+                <Text style={styles.emptyText}>{t('healthFeeding:noFeedingRecords')}</Text>
               )}
             </View>
           </>
@@ -391,7 +438,7 @@ export default function HealthFeedingScreen({ navigation }) {
           style={[styles.addButton, { opacity: cows.length === 0 ? 0.5 : 1 }]}
           onPress={() => {
             if (cows.length === 0) {
-              Alert.alert('Error', 'No cows available. Please add a cow first.');
+              Alert.alert(t('common:error'), t('healthFeeding:noCowsError'));
               return;
             }
             setEditRecord(null);
@@ -401,7 +448,9 @@ export default function HealthFeedingScreen({ navigation }) {
           disabled={cows.length === 0}
         >
           <MaterialCommunityIcons name="plus" size={24} color="#FFF" />
-          <Text style={styles.addButtonText}>Add New {activeTab === 'health' ? 'Health' : 'Feeding'} Record</Text>
+          <Text style={styles.addButtonText}>
+            {t('healthFeeding:addRecordButton', { type: activeTab === 'health' ? t('healthFeeding:healthLabel') : t('healthFeeding:feedingLabel') })}
+          </Text>
         </TouchableOpacity>
       </ScrollView>
       <ModalForm
@@ -413,14 +462,10 @@ export default function HealthFeedingScreen({ navigation }) {
         }}
         onSave={handleSaveRecord}
         record={editRecord}
-        fields={editType === 'health' ? healthFields.map(field => ({
-          ...field,
-          options: field.name === 'cowId' ? cows.map(cow => `${cow.cowId} (${cow.cowName})`) : field.options,
-        })) : feedingFields.map(field => ({
-          ...field,
-          options: field.name === 'cowId' ? cows.map(cow => `${cow.cowId} (${cow.cowName})`) : field.options,
-        }))}
-        title={editRecord ? `Edit ${editType === 'health' ? 'Health' : 'Feeding'} Record` : `Add New ${editType === 'health' ? 'Health' : 'Feeding'} Record`}
+        fields={editType === 'health' ? healthFields(t, cows) : feedingFields(t, cows)}
+        title={editRecord 
+          ? t('healthFeeding:editRecordTitle', { type: editType === 'health' ? t('healthFeeding:healthLabel') : t('healthFeeding:feedingLabel') })
+          : t('healthFeeding:addRecordTitle', { type: editType === 'health' ? t('healthFeeding:healthLabel') : t('healthFeeding:feedingLabel') })}
       />
     </SafeAreaView>
   );

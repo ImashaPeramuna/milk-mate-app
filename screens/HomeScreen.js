@@ -3,23 +3,30 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect, useRef } from 'react';
 import * as Font from 'expo-font';
+import { getFirestore, doc, getDoc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { checkAuthState, logoutUser } from '../authUtils';
+import { useTranslation } from 'react-i18next';
 
 export default function HomeScreen({ navigation }) {
+  const { t } = useTranslation('home');
+  const { t: tCommon } = useTranslation('common');
   const [fontLoaded, setFontLoaded] = useState(false);
   const [userData, setUserData] = useState(null);
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [notificationCount, setNotificationCount] = useState(0);
   const fadeAnim = useRef(new Animated.Value(0)).current;
 
+  const db = getFirestore();
+
   const features = [
-    { name: 'Manage Cows', icon: 'cow', screen: 'CowManagement', color: '#4ECDC4', textColor: '#FFFFFF' },
-    { name: 'Record Milk', icon: 'cup-water', screen: 'MilkRecording', color: '#45B7D1', textColor: '#FFFFFF' },
-    { name: 'Income Reports', icon: 'chart-bar', screen: 'IncomeAnalysis', color: '#96CEB4', textColor: '#FFFFFF' },
-    { name: 'Health & Feeding', icon: 'heart-pulse', screen: 'HealthFeeding', color: '#FF6B6B', textColor: '#FFFFFF' },
-    { name: 'AI Insights', icon: 'brain', screen: 'AIInsights', color: '#A3BFFA', textColor: '#FFFFFF' },
-    { name: 'Resources', icon: 'book-open', screen: 'Resources', color: '#D4A4EB', textColor: '#FFFFFF' },
-    { name: 'Scanner', icon: 'qrcode-scan', screen: 'Scanner', color: '#FFAE42', textColor: '#FFFFFF', description: 'Scan cow skin to identify diseases' },
-    { name: 'Calendar', icon: 'calendar', screen: 'Calendar', color: '#A3BFFA', textColor: '#FFFFFF' },
+    { name: t('manageCows'), icon: 'cow', screen: 'CowManagement', color: '#4ECDC4', textColor: '#FFFFFF' },
+    { name: t('recordMilk'), icon: 'cup-water', screen: 'MilkRecording', color: '#45B7D1', textColor: '#FFFFFF' },
+    { name: t('incomeReports'), icon: 'chart-bar', screen: 'IncomeAnalysis', color: '#96CEB4', textColor: '#FFFFFF' },
+    { name: t('healthFeeding'), icon: 'heart-pulse', screen: 'HealthFeeding', color: '#FF6B6B', textColor: '#FFFFFF' },
+    { name: t('aiInsights'), icon: 'brain', screen: 'AIInsights', color: '#A3BFFA', textColor: '#FFFFFF' },
+    { name: t('resources'), icon: 'book-open', screen: 'Resources', color: '#D4A4EB', textColor: '#FFFFFF' },
+    { name: t('scanner'), icon: 'qrcode-scan', screen: 'Scanner', color: '#FFAE42', textColor: '#FFFFFF', description: t('scannerDescription') },
+    { name: t('calendar'), icon: 'calendar', screen: 'Calendar', color: '#A3BFFA', textColor: '#FFFFFF' },
   ];
 
   const defaultAvatarUrl = 'https://api.dicebear.com/9.x/fun-emoji/png?seed=Caleb';
@@ -31,13 +38,11 @@ export default function HomeScreen({ navigation }) {
       });
       setFontLoaded(true);
 
-      const unsubscribe = checkAuthState((authState) => {
+      const unsubscribeAuth = checkAuthState((authState) => {
         if (authState.isLoggedIn && authState.user) {
           setUserData(authState.user);
-          const sanitizedEmail = encodeURIComponent(authState.user.email);
-          setAvatarUrl(`https://api.dicebear.com/9.x/avatars/png?seed=${sanitizedEmail}`);
         } else if (authState.error) {
-          Alert.alert('Error', authState.error);
+          Alert.alert(t('common.error', { ns: 'common' }), authState.error);
           navigation.navigate('Login');
         } else {
           navigation.navigate('Login');
@@ -51,24 +56,66 @@ export default function HomeScreen({ navigation }) {
         useNativeDriver: true,
       }).start();
 
-      return () => unsubscribe();
+      return () => unsubscribeAuth();
     }
 
     initialize();
-  }, [navigation]);
+  }, [navigation, t]);
+
+  // Fetch user data and avatar seed
+  useEffect(() => {
+    if (!userData) return;
+
+    const userDocRef = doc(db, 'users', userData.uid);
+    const unsubscribeUser = onSnapshot(userDocRef, (docSnap) => {
+      if (docSnap.exists()) {
+        const data = docSnap.data();
+        const avatarSeed = data.avatarSeed || 'Caleb';
+        setAvatarUrl(`https://api.dicebear.com/9.x/fun-emoji/png?seed=${avatarSeed}`);
+        console.log('Fetched avatar seed:', avatarSeed);
+      } else {
+        setAvatarUrl(defaultAvatarUrl);
+        console.log('No user document found, using default avatar');
+      }
+    }, (error) => {
+      console.error('Error fetching user data:', error.message, error.code);
+      setAvatarUrl(defaultAvatarUrl);
+    });
+
+    return () => unsubscribeUser();
+  }, [userData]);
+
+  // Fetch notification count
+  useEffect(() => {
+    if (!userData) return;
+
+    const notificationsQuery = query(
+      collection(db, 'notifications'),
+      where('userId', '==', userData.uid)
+    );
+    const unsubscribeNotifications = onSnapshot(notificationsQuery, (snapshot) => {
+      const count = snapshot.docs.length;
+      setNotificationCount(count);
+      console.log('Notification count:', count);
+    }, (error) => {
+      console.error('Error fetching notification count:', error.message, error.code);
+    });
+
+    return () => unsubscribeNotifications();
+  }, [userData]);
 
   const handleLogout = async () => {
     try {
       await logoutUser(navigation);
     } catch (error) {
-      Alert.alert('Error', error.message);
+      Alert.alert(t('common.error', { ns: 'common' }), t('authUtils.errorLogout', { ns: 'authUtils' }));
     }
   };
 
   if (!fontLoaded || !userData) {
     return (
       <View style={styles.loadingContainer}>
-        <Text>Loading...</Text>
+        <Text>{tCommon('loading')}</Text>
       </View>
     );
   }
@@ -94,19 +141,26 @@ export default function HomeScreen({ navigation }) {
               onError={() => setAvatarUrl(defaultAvatarUrl)}
             />
           </TouchableOpacity>
-          <Text style={styles.title}>Dashboard</Text>
-          <Text style={styles.subtitle}>Welcome, {userData.name}</Text>
+          <Text style={styles.title}>{t('title')}</Text>
+          <Text style={styles.subtitle}>{t('subtitle', { name: userData.name })}</Text>
           <View style={styles.headerIcons}>
             <TouchableOpacity 
-              onPress={() => navigation.navigate('Notifications')} 
+              onPress={() => navigation.navigate('Notification')} 
               style={styles.iconButton}
               activeOpacity={0.7}
             >
-              <MaterialCommunityIcons
-                name="bell-outline"
-                size={30}
-                color="#FFFFFF"
-              />
+              <View style={styles.notificationWrapper}>
+                <MaterialCommunityIcons
+                  name="bell-outline"
+                  size={30}
+                  color="#FFFFFF"
+                />
+                {notificationCount > 0 && (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>{notificationCount}</Text>
+                  </View>
+                )}
+              </View>
             </TouchableOpacity>
             <TouchableOpacity 
               onPress={() => navigation.navigate('Settings')} 
@@ -217,12 +271,12 @@ const styles = StyleSheet.create({
     fontSize: 28,
     fontWeight: 'bold',
     color: '#FFFFFF',
-    textAlign: 'center',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   subtitle: {
     fontSize: 14,
     color: '#E0E0E0',
-    textAlign: 'center',
+    textAlign: 'auto', // Support RTL for Tamil
     marginTop: 5,
   },
   headerIcons: {
@@ -235,6 +289,28 @@ const styles = StyleSheet.create({
   },
   iconButton: {
     padding: 10,
+  },
+  notificationWrapper: {
+    position: 'relative',
+  },
+  badge: {
+    position: 'absolute',
+    top: -5,
+    right: -5,
+    backgroundColor: '#FF0000',
+    borderRadius: 10,
+    minWidth: 20,
+    height: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#FFFFFF',
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: 'bold',
+    textAlign: 'center',
   },
   contentContainer: {
     flexGrow: 1,
@@ -274,11 +350,11 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '600',
     marginTop: 10,
-    textAlign: 'center',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   buttonDescription: {
     fontSize: 12,
-    textAlign: 'center',
+    textAlign: 'auto', // Support RTL for Tamil
     marginTop: 5,
     opacity: 0.8,
   },

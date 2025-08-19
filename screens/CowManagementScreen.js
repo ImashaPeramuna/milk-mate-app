@@ -4,6 +4,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useState, useEffect, useCallback } from 'react';
 import { getAuth, onAuthStateChanged } from 'firebase/auth';
 import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, query, where, onSnapshot } from 'firebase/firestore';
+import { useTranslation } from 'react-i18next';
 import BottomBar from '../components/BottomBar';
 import SearchBar from '../components/SearchBar';
 import ModalForm from '../components/ModalForm';
@@ -11,15 +12,26 @@ import FilterComponent from '../components/FilterComponent';
 import { LinearGradient } from 'expo-linear-gradient';
 
 // Field configuration for cow records
-const cowFields = [
-  { name: 'cowId', placeholder: 'Cow ID (e.g., 001)', keyboardType: 'numeric' },
-  { name: 'name', placeholder: 'Name', keyboardType: 'default' },
-  { name: 'breed', placeholder: 'Breed', keyboardType: 'default' },
-  { name: 'age', placeholder: 'Age (years)', keyboardType: 'numeric' },
-  { name: 'health', placeholder: 'Select Health Status', keyboardType: 'default', options: ['Healthy', 'Affected', 'Sick', 'Under Observation'] },
+const cowFields = (t) => [
+  { name: 'cowId', placeholder: t('cowManagement:cowIdPlaceholder'), keyboardType: 'numeric' },
+  { name: 'name', placeholder: t('cowManagement:namePlaceholder'), keyboardType: 'default' },
+  { name: 'breed', placeholder: t('cowManagement:breedPlaceholder'), keyboardType: 'default' },
+  { name: 'age', placeholder: t('cowManagement:agePlaceholder'), keyboardType: 'numeric' },
+  {
+    name: 'health',
+    placeholder: t('cowManagement:healthPlaceholder'),
+    keyboardType: 'default',
+    options: [
+      t('cowManagement:healthOptions.healthy'),
+      t('cowManagement:healthOptions.affected'),
+      t('cowManagement:healthOptions.sick'),
+      t('cowManagement:healthOptions.underObservation'),
+    ],
+  },
 ];
 
 export default function CowManagementScreen({ navigation }) {
+  const { t } = useTranslation(['cowManagement', 'common', 'authUtils']);
   const [cows, setCows] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [modalVisible, setModalVisible] = useState(false);
@@ -37,17 +49,22 @@ export default function CowManagementScreen({ navigation }) {
   const db = getFirestore();
   const [user, setUser] = useState(auth.currentUser);
 
+  // Log current language for debugging
+  useEffect(() => {
+    console.log('Current language:', t('cowManagement:title'));
+  }, [t]);
+
   // Monitor auth state
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       if (!currentUser) {
-        Alert.alert('Error', 'User not authenticated. Please log in.');
+        Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
         navigation.navigate('Login');
       }
       setUser(currentUser);
     });
     return () => unsubscribe();
-  }, [navigation]);
+  }, [navigation, t]);
 
   // Fetch cows from Firestore with real-time updates
   useEffect(() => {
@@ -67,24 +84,21 @@ export default function CowManagementScreen({ navigation }) {
         setIsLoading(false);
       } catch (error) {
         console.error('Error processing snapshot:', error);
-        Alert.alert('Error', 'Failed to load cows: ' + error.message);
+        Alert.alert(t('common:error'), t('cowManagement:errorLoadCows', { message: error.message }));
         setIsLoading(false);
       }
     }, (error) => {
       console.error('Snapshot error:', error);
       if (error.code === 'permission-denied') {
-        Alert.alert(
-          'Permission Error',
-          'You do not have permission to access the cows collection. Please check Firestore security rules.'
-        );
+        Alert.alert(t('common:error'), t('cowManagement:errorPermissionCows'));
       } else {
-        Alert.alert('Error', 'Failed to listen for cow updates: ' + error.message);
+        Alert.alert(t('common:error'), t('cowManagement:errorListenCows', { message: error.message }));
       }
       setIsLoading(false);
     });
 
     return () => unsubscribe();
-  }, [user]);
+  }, [user, t]);
 
   // Memoize handleFilterChange
   const handleFilterChange = useCallback((key) => (value) => {
@@ -109,7 +123,7 @@ export default function CowManagementScreen({ navigation }) {
   // Save cow (add or edit)
   const saveCow = async (newRecord) => {
     if (!user) {
-      Alert.alert('Error', 'User not authenticated.');
+      Alert.alert(t('common:error'), t('authUtils:errorNotAuthenticated'));
       return;
     }
 
@@ -118,11 +132,11 @@ export default function CowManagementScreen({ navigation }) {
     const ageNum = parseInt(newRecord.age);
 
     if (isNaN(cowIdNum) || cowIdNum < 0) {
-      Alert.alert('Error', 'Cow ID must be a valid positive number.');
+      Alert.alert(t('common:error'), t('cowManagement:errorInvalidCowId'));
       return;
     }
     if (isNaN(ageNum) || ageNum < 0) {
-      Alert.alert('Error', 'Age must be a valid positive number.');
+      Alert.alert(t('common:error'), t('cowManagement:errorInvalidAge'));
       return;
     }
 
@@ -131,7 +145,7 @@ export default function CowManagementScreen({ navigation }) {
       (cow) => parseInt(cow.cowId) === cowIdNum && (!editCow || cow.docId !== editCow.docId)
     );
     if (isDuplicateId) {
-      Alert.alert('Error', 'Cow ID must be unique.');
+      Alert.alert(t('common:error'), t('cowManagement:errorDuplicateCowId'));
       return;
     }
 
@@ -148,23 +162,20 @@ export default function CowManagementScreen({ navigation }) {
         // Edit existing cow
         const cowRef = doc(db, 'cows', editCow.docId);
         await updateDoc(cowRef, validatedRecord);
-        Alert.alert('Success', 'Cow updated successfully!');
+        Alert.alert(t('common:success'), t('cowManagement:successUpdateCow'));
       } else {
         // Add new cow
         await addDoc(collection(db, 'cows'), validatedRecord);
-        Alert.alert('Success', 'Cow added successfully!');
+        Alert.alert(t('common:success'), t('cowManagement:successAddCow'));
       }
       setModalVisible(false);
       setEditCow(null);
     } catch (error) {
       console.error('Error saving cow:', error);
       if (error.code === 'permission-denied') {
-        Alert.alert(
-          'Permission Error',
-          'You do not have permission to save cows. Please check Firestore security rules.'
-        );
+        Alert.alert(t('common:error'), t('cowManagement:errorPermissionSave'));
       } else {
-        Alert.alert('Error', 'Failed to save cow: ' + error.message);
+        Alert.alert(t('common:error'), t('cowManagement:errorSaveCow', { message: error.message }));
       }
     }
   };
@@ -184,26 +195,23 @@ export default function CowManagementScreen({ navigation }) {
   // Delete cow with confirmation
   const deleteCow = (docId) => {
     Alert.alert(
-      'Delete Cow',
-      'Are you sure you want to delete this cow?',
+      t('cowManagement:deleteCow'),
+      t('cowManagement:confirmDeleteCow'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common:cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common:delete'),
           style: 'destructive',
           onPress: async () => {
             try {
               await deleteDoc(doc(db, 'cows', docId));
-              Alert.alert('Success', 'Cow deleted successfully!');
+              Alert.alert(t('common:success'), t('cowManagement:successDeleteCow'));
             } catch (error) {
               console.error('Error deleting cow:', error);
               if (error.code === 'permission-denied') {
-                Alert.alert(
-                  'Permission Error',
-                  'You do not have permission to delete cows. Please check Firestore security rules.'
-                );
+                Alert.alert(t('common:error'), t('cowManagement:errorPermissionDelete'));
               } else {
-                Alert.alert('Error', 'Failed to delete cow: ' + error.message);
+                Alert.alert(t('common:error'), t('cowManagement:errorDeleteCow', { message: error.message }));
               }
             }
           },
@@ -224,7 +232,7 @@ export default function CowManagementScreen({ navigation }) {
         </View>
         <View style={[
           styles.healthIndicator,
-          { backgroundColor: item.health === 'Healthy' ? '#4CAF50' : '#D32F2F' }
+          { backgroundColor: item.health === t('cowManagement:healthOptions.healthy') ? '#4CAF50' : '#D32F2F' }
         ]}>
           <Text style={styles.healthText}>{item.health}</Text>
         </View>
@@ -232,20 +240,20 @@ export default function CowManagementScreen({ navigation }) {
       <View style={styles.cowDetails}>
         <View style={styles.detailRow}>
           <MaterialCommunityIcons name="barcode" size={18} color="#0288D1" />
-          <Text style={styles.cowDetail}>ID: {item.cowId}</Text>
+          <Text style={styles.cowDetail}>{t('cowManagement:cowIdLabel')}: {item.cowId}</Text>
         </View>
         <View style={styles.detailRow}>
           <MaterialCommunityIcons name="dna" size={18} color="#0288D1" />
-          <Text style={styles.cowDetail}>Breed: {item.breed}</Text>
+          <Text style={styles.cowDetail}>{t('cowManagement:breedLabel')}: {item.breed}</Text>
         </View>
         <View style={styles.detailRow}>
           <MaterialCommunityIcons name="calendar" size={18} color="#0288D1" />
-          <Text style={styles.cowDetail}>Age: {item.age} years</Text>
+          <Text style={styles.cowDetail}>{t('cowManagement:ageLabel')}: {item.age} {t('cowManagement:years')}</Text>
         </View>
         <View style={styles.detailRow}>
           <MaterialCommunityIcons name="water" size={18} color="#4CAF50" />
           <Text style={[styles.cowDetail, { color: '#4CAF50', fontWeight: '600' }]}>
-            Milk: {item.milkProduction} L/day
+            {t('cowManagement:milkLabel')}: {item.milkProduction} {t('cowManagement:litersPerDay')}
           </Text>
         </View>
       </View>
@@ -275,7 +283,7 @@ export default function CowManagementScreen({ navigation }) {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <MaterialCommunityIcons name="arrow-left" size={30} color="#FFFFFF" />
         </TouchableOpacity>
-        <Text style={styles.title}>Manage Cows</Text>
+        <Text style={styles.title}>{t('cowManagement:title')}</Text>
         <TouchableOpacity onPress={addCow}>
           <MaterialCommunityIcons name="plus-circle-outline" size={30} color="#FFFFFF" />
         </TouchableOpacity>
@@ -284,7 +292,7 @@ export default function CowManagementScreen({ navigation }) {
       <SearchBar
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
-        placeholder="Search cows by name or ID..."
+        placeholder={t('cowManagement:searchPlaceholder')}
         iconColor="#0288D1"
       />
       {/* Filter Section */}
@@ -300,7 +308,7 @@ export default function CowManagementScreen({ navigation }) {
               color="#0288D1"
             />
             <Text style={styles.toggleFilterText}>
-              {showFilters ? 'Hide Filters' : 'Show Filters'}
+              {showFilters ? t('cowManagement:hideFilters') : t('cowManagement:showFilters')}
             </Text>
           </TouchableOpacity>
         </View>
@@ -308,20 +316,20 @@ export default function CowManagementScreen({ navigation }) {
           <View style={styles.filterContainer}>
             <FilterComponent
               type="text"
-              label="Breed"
+              label={t('cowManagement:breedLabel')}
               options={breedOptions}
               onFilterChange={handleFilterChange('breed')}
-              placeholder="Select Breed"
+              placeholder={t('cowManagement:breedPlaceholder')}
             />
             <FilterComponent
               type="number"
-              label="Age"
+              label={t('cowManagement:ageLabel')}
               onFilterChange={handleFilterChange('age')}
-              placeholder="Enter Age"
+              placeholder={t('cowManagement:agePlaceholder')}
             />
             <FilterComponent
               type="range"
-              label="Milk Production"
+              label={t('cowManagement:milkProductionLabel')}
               onFilterChange={handleFilterChange('milkProduction')}
             />
           </View>
@@ -330,14 +338,14 @@ export default function CowManagementScreen({ navigation }) {
       {/* Cow List Container */}
       <View style={styles.cowListContainer}>
         {isLoading ? (
-          <Text style={styles.loadingText}>Loading cows...</Text>
+          <Text style={styles.loadingText}>{t('common:loading')}</Text>
         ) : (
           <FlatList
             data={filteredCows}
             renderItem={renderCow}
             keyExtractor={(item) => item.docId}
             contentContainerStyle={styles.list}
-            ListEmptyComponent={<Text style={styles.emptyText}>No cows found. Add a cow to get started!</Text>}
+            ListEmptyComponent={<Text style={styles.emptyText}>{t('cowManagement:noCowsFound')}</Text>}
           />
         )}
       </View>
@@ -350,8 +358,8 @@ export default function CowManagementScreen({ navigation }) {
         }}
         onSave={saveCow}
         record={editCow}
-        fields={cowFields}
-        title={editCow ? 'Update Cow' : 'Add Cow'}
+        fields={cowFields(t)}
+        title={editCow ? t('cowManagement:updateCow') : t('cowManagement:addCow')}
         existingRecords={cows}
       />
       {/* Bottom Navigation Bar */}
@@ -381,6 +389,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     color: '#FFFFFF',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   filterSection: {
     paddingHorizontal: 10,
@@ -402,6 +411,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#0288D1',
     marginLeft: 5,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   filterContainer: {
     flexDirection: 'row',
@@ -446,6 +456,7 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: '700',
     color: '#0288D1',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   healthIndicator: {
     paddingVertical: 4,
@@ -456,6 +467,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#FFFFFF',
+    textAlign: 'auto', // Support RTL for Tamil
   },
   cowDetails: {
     marginBottom: 15,
@@ -469,6 +481,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#333',
     marginLeft: 8,
+    textAlign: 'auto', // Support RTL for Tamil
   },
   cowActions: {
     flexDirection: 'row',
