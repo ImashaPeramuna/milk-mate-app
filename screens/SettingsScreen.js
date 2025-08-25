@@ -5,7 +5,7 @@ import { useState, useEffect } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import NetInfo from '@react-native-community/netinfo';
 import { useTranslation } from 'react-i18next';
-import i18n, { initI18n } from '../i18n'; // Adjust path
+import i18n, { initI18n } from '../i18n';
 import { getFirestore, collection, addDoc, getDocs, query, where, Timestamp } from 'firebase/firestore';
 import { db } from '../firebaseConfig';
 
